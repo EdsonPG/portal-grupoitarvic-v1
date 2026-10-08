@@ -137,38 +137,34 @@ router.put('/:id', async (req, res) => {
   if (!requireAdmin(req, res)) return;
 
   try {
+    const tarifario = await Tarifario.findOne({ tarifarioId: req.params.id });
+    if (!tarifario) {
+      return res.status(404).json({ success: false, message: 'Tarifario no encontrado' });
+    }
+
     const updates = req.body;
     updates.updatedAt = new Date();
     
     // ✅ Recalcular margen y porcentaje si se actualizan costos
     if (updates.costoConsultor !== undefined || updates.costoCliente !== undefined) {
-      const tarifarioActual = await Tarifario.findOne({ tarifarioId: req.params.id });
-      
       const costoConsultor = updates.costoConsultor !== undefined 
-        ? updates.costoConsultor 
-        : tarifarioActual.costoConsultor;
+        ? Number(updates.costoConsultor) 
+        : (tarifario.costoConsultor || 0);
       
       const costoCliente = updates.costoCliente !== undefined 
-        ? updates.costoCliente 
-        : tarifarioActual.costoCliente;
+        ? Number(updates.costoCliente) 
+        : (tarifario.costoCliente || 0);
       
       updates.margen = costoCliente - costoConsultor;
       updates.margenPorcentaje = costoCliente > 0 
-        ? ((updates.margen / costoCliente) * 100).toFixed(2)
+        ? Number(((updates.margen / costoCliente) * 100).toFixed(2))
         : 0;
     }
     
     console.log('📝 Actualizando tarifario:', req.params.id, updates);
     
-    const tarifario = await Tarifario.findOneAndUpdate(
-      { tarifarioId: req.params.id },
-      updates,
-      { new: true, runValidators: true }
-    );
-
-    if (!tarifario) {
-      return res.status(404).json({ success: false, message: 'Tarifario no encontrado' });
-    }
+    Object.assign(tarifario, updates);
+    await tarifario.save();
 
     console.log('✅ Tarifario actualizado');
 

@@ -113,10 +113,15 @@ router.delete('/:id', async (req, res) => {
     const company = await Company.findOneAndDelete({ companyId });
     if (!company) return res.status(404).json({ success: false, message: 'Empresa no encontrada' });
 
-    // Eliminación en cascada de usuarios clientes y expedientes asociados
+    // Eliminación en cascada de usuarios clientes, asignaciones, tarifarios y expedientes asociados
     await User.deleteMany({ companyId: companyId, role: 'cliente' });
+    await Assignment.deleteMany({ companyId });
+    await ProjectAssignment.deleteMany({ companyId });
+    await TaskAssignment.deleteMany({ companyId });
+    const Tarifario = require('../models/Tarifario');
+    await Tarifario.deleteMany({ companyId });
     try {
-      await Expediente.deleteMany({ entityId: companyId });
+      await Expediente.deleteMany({ $or: [{ entityId: companyId }, { companyId }] });
     } catch (e) {}
 
 

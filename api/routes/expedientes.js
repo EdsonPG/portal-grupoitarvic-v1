@@ -1482,7 +1482,20 @@ router.post('/parse-csf', async (req, res) => {
       return res.status(400).json({ success: false, message: 'Se requiere texto o archivo base64 para analizar la constancia' });
     }
 
-    const content = String(text || '');
+    let content = String(text || '').trim();
+    if (!content && base64) {
+      try {
+        const rawBuf = Buffer.from(base64, 'base64').toString('latin1');
+        const matches = rawBuf.match(/\(([^()]+)\)\s*Tj/g) || [];
+        if (matches.length > 0) {
+          content = matches.map(m => m.replace(/^\(|\)Tj$/gi, '')).join(' ');
+        } else {
+          content = rawBuf.replace(/[\x00-\x1F\x7F-\x9F]/g, ' ');
+        }
+      } catch (bufErr) {
+        console.warn('Fallback base64 text extraction warning:', bufErr.message);
+      }
+    }
     const data = parseCSFText(content);
 
     res.json({

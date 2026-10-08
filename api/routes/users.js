@@ -394,9 +394,7 @@ router.put('/:id/account-info', async (req, res) => {
     await user.save();
 
     const userResponse = user.toObject();
-    if (!isAdmin(req)) {
-      delete userResponse.password;
-    }
+    delete userResponse.password;
     delete userResponse.activationToken;
     delete userResponse.resetPasswordToken;
 
@@ -522,6 +520,10 @@ router.delete('/:id', async (req, res) => {
   }
 
   try {
+    if (req.params.id === 'admin') {
+      return res.status(400).json({ success: false, message: 'No se puede eliminar el usuario administrador principal' });
+    }
+
     console.log('🗑️ Eliminando usuario:', req.params.id);
     
     const user = await User.findOneAndDelete({ userId: req.params.id });  // ✅ userId

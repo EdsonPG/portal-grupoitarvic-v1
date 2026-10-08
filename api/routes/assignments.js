@@ -192,7 +192,31 @@ router.put('/:id', async (req, res) => {
       return res.status(404).json({ success: false, message: 'Asignación no encontrada' });
     }
 
-    console.log('Asignación actualizada');
+    // ✅ Sincronizar tarifario asociado automáticamente
+    const costoConsultor = assignment.tarifaConsultor || 0;
+    const costoCliente = assignment.tarifaCliente || 0;
+    const margen = costoCliente - costoConsultor;
+    const margenPorcentaje = costoCliente > 0 
+      ? parseFloat(((margen / costoCliente) * 100).toFixed(2))
+      : 0;
+
+    const tarifarioUpdates = {
+      costoConsultor,
+      costoCliente,
+      margen,
+      margenPorcentaje,
+      isActive: assignment.isActive !== false,
+      updatedAt: new Date()
+    };
+    if (updates.moduleId) tarifarioUpdates.moduleId = updates.moduleId;
+    if (updates.userId) tarifarioUpdates.consultorId = updates.userId;
+
+    await Tarifario.updateOne(
+      { assignmentId: req.params.id },
+      { $set: tarifarioUpdates }
+    );
+
+    console.log('Asignación y tarifario sincronizados');
 
     res.json({ 
       success: true, 

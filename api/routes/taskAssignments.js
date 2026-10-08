@@ -150,7 +150,31 @@ router.put('/:id', async (req, res) => {
       return res.status(404).json({ success: false, message: 'Asignación de tarea no encontrada' });
     }
 
-    console.log('Asignación de tarea actualizada');
+    // ✅ Sincronizar tarifario asociado automáticamente
+    const costoConsultor = taskAssignment.tarifaConsultor || 0;
+    const costoCliente = taskAssignment.tarifaCliente || 0;
+    const margen = costoCliente - costoConsultor;
+    const margenPorcentaje = costoCliente > 0 
+      ? parseFloat(((margen / costoCliente) * 100).toFixed(2))
+      : 0;
+
+    const tarifarioUpdates = {
+      costoConsultor,
+      costoCliente,
+      margen,
+      margenPorcentaje,
+      isActive: taskAssignment.isActive !== false,
+      updatedAt: new Date()
+    };
+    if (updates.moduleId) tarifarioUpdates.moduleId = updates.moduleId;
+    if (updates.consultorId) tarifarioUpdates.consultorId = updates.consultorId;
+
+    await Tarifario.updateOne(
+      { assignmentId: req.params.id },
+      { $set: tarifarioUpdates }
+    );
+
+    console.log('Asignación de tarea y tarifario actualizados');
 
     res.json({ 
       success: true, 
