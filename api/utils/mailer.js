@@ -34,7 +34,9 @@ const transporter = smtpHost
     });
 
 function getSenderEmail() {
-  return (process.env.EMAIL_FROM || process.env.SMTP_USER || process.env.EMAIL_USER || 'hecmanloans@gmail.com').trim();
+  const raw = (process.env.EMAIL_FROM || process.env.SMTP_USER || process.env.EMAIL_USER || 'hecmanloans@gmail.com').trim();
+  const angleMatch = raw.match(/<([^>]+)>/);
+  return (angleMatch ? angleMatch[1] : raw).trim();
 }
 
 function escapeMailHtml(value) {
