@@ -234,15 +234,16 @@ function renderOverviewSections() {
         } else {
             const recent = clientData.reports.slice(0, 5);
             actContainer.innerHTML = recent.map(r => {
-                const dateFormatted = r.date ? new Date(r.date).toLocaleDateString('es-MX', { day: '2-digit', month: 'short' }) : '—';
+                const dateFormatted = formatDateSafeClient(r.date);
                 const serviceName = getServiceName(r);
                 const moduleName = getModuleName(r);
+                const cleanDesc = parseClientReportDescription(r).detail;
 
                 return `
                     <div style="display:flex; justify-content:space-between; align-items:flex-start; padding:10px 0; border-bottom:1px solid var(--client-border);">
                         <div>
-                            <div style="font-weight:600; font-size:0.88rem; color:var(--client-text-main);">${serviceName}</div>
-                            <small style="color:var(--client-text-muted); font-size:0.78rem;">${moduleName} • ${escapeHtml(r.description || 'Actividad general').substring(0, 60)}...</small>
+                            <div style="font-weight:600; font-size:0.88rem; color:var(--client-text-main);">${escapeHtml(serviceName)}</div>
+                            <small style="color:var(--client-text-muted); font-size:0.78rem;">${escapeHtml(moduleName)} • ${escapeHtml(cleanDesc || 'Actividad general').substring(0, 65)}${(cleanDesc && cleanDesc.length > 65) ? '...' : ''}</small>
                         </div>
                         <div style="text-align:right; white-space:nowrap; margin-left:12px;">
                             <span style="font-weight:700; color:#0284c7; font-size:0.88rem;">${parseFloat(r.hours || 0).toFixed(1)} hrs</span>
@@ -328,23 +329,44 @@ function renderProjectsList() {
     if (clientData.supports.length > 0) {
         html += '<h3 style="margin: 24px 0 16px 0; font-size:1.1rem; color:var(--client-text-main);"><i class="fa-solid fa-headset" style="color:#10b981;"></i> Bolsas de Soporte y Mantenimiento</h3>';
         html += clientData.supports.map(s => {
-            const sReports = clientData.reports.filter(r => r.supportId === (s.supportId || s.id));
+            const sId = s.supportId || s.id;
+            const childTaskIds = new Set(
+                (clientData.taskAssignments || [])
+                    .filter(t => t.linkedSupportId === sId)
+                    .map(t => t.taskAssignmentId || t.id)
+            );
+            const sReports = clientData.reports.filter(r =>
+                r.supportId === sId ||
+                (r.assignmentType === 'task' && childTaskIds.has(r.assignmentId))
+            );
             const consumed = sReports.reduce((sum, r) => sum + (parseFloat(r.hours) || 0), 0);
+            const max = Number(s.maxHours) || 0;
+            const pct = max > 0 ? Math.min(Math.round((consumed / max) * 100), 100) : 0;
+            const remaining = max > 0 ? Math.max(0, max - consumed) : null;
 
             return `
                 <div class="service-project-card" style="border-left: 4px solid #10b981;">
                     <div class="service-project-header">
                         <div>
                             <div class="service-project-title">
-                                <i class="fa-solid fa-shield-halved" style="color:#10b981;"></i> ${s.name}
+                                <i class="fa-solid fa-shield-halved" style="color:#10b981;"></i> ${escapeHtml(s.name)}
                             </div>
                             <p style="margin:4px 0 0 0; color:var(--client-text-muted); font-size:0.85rem;">
-                                ${s.description || 'Mesa de ayuda y soporte técnico especializado continuo'}
+                                ${escapeHtml(s.description || 'Mesa de ayuda y soporte técnico especializado continuo')}
                             </p>
                         </div>
                         <div style="text-align:right;">
                             <span style="font-size:1.15rem; font-weight:800; color:#10b981;">${consumed.toFixed(1)} hrs</span>
                             <div style="font-size:0.75rem; color:var(--client-text-muted);">Horas consumidas</div>
+                        </div>
+                    </div>
+                    <div class="service-progress-container">
+                        <div class="service-progress-bar-bg">
+                            <div class="service-progress-bar-fill" style="width: ${max > 0 ? pct : 100}%; background: ${max > 0 ? (pct >= 90 ? '#ef4444' : pct >= 70 ? '#f59e0b' : '#10b981') : '#10b981'};"></div>
+                        </div>
+                        <div class="service-progress-meta">
+                            <span>Horas Realizadas: <strong>${consumed.toFixed(1)} hrs</strong></span>
+                            ${max > 0 ? `<span>Bolsa Contratada: <strong>${max} hrs</strong> (Restan: ${remaining.toFixed(1)} hrs)</span>` : '<span>Bolsa Flexible sin límite</span>'}
                         </div>
                     </div>
                 </div>
@@ -375,14 +397,48 @@ function populateFilterDropdowns() {
     }
 }
 
+function parseClientReportDescription(r) {
+    const rawDesc = String(r?.description || '');
+    const explicitTicket = String(r?.ticket || '').trim();
+    const match = rawDesc.match(/^\[TICKET:(.*?)\]\s*([\s\S]*)$/);
+    if (explicitTicket) {
+        return {
+            ticket: explicitTicket,
+            detail: match ? match[2].trim() : rawDesc.trim()
+        };
+    }
+    if (match) {
+        return {
+            ticket: match[1].trim(),
+            detail: match[2].trim()
+        };
+    }
+    return {
+        ticket: r?.reportId || '—',
+        detail: rawDesc.trim()
+    };
+}
+
 function setupFilters() {
-    // Inicializar mes actual por defecto
+    // Inicializar mes actual (hora México) solo si existen reportes en ese mes; de lo contrario dejar libre para mostrar todo el histórico
     const monthInput = document.getElementById('filterMonth');
     if (monthInput && !monthInput.value) {
-        const now = new Date();
-        const yyyy = now.getFullYear();
-        const mm = String(now.getMonth() + 1).padStart(2, '0');
-        monthInput.value = `${yyyy}-${mm}`;
+        let currentMonthStr = '';
+        try {
+            const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City', year: 'numeric', month: '2-digit' });
+            const parts = {};
+            for (const p of fmt.formatToParts(new Date())) {
+                if (p.type !== 'literal') parts[p.type] = p.value;
+            }
+            if (parts.year && parts.month) currentMonthStr = `${parts.year}-${parts.month}`;
+        } catch (e) {}
+        if (!currentMonthStr) {
+            const now = new Date();
+            currentMonthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+        }
+        const hasCurrentMonthReports = (clientData.reports || []).some(r => r.date && String(r.date).substring(0, 7) === currentMonthStr);
+        monthInput.value = hasCurrentMonthReports ? currentMonthStr : '';
+        applyHoursFilters();
     }
 }
 
@@ -446,26 +502,34 @@ function renderAuditTable() {
         const lineTotal = hrs * clientRate;
         totalAmt += lineTotal;
 
-        const dateStr = r.date ? new Date(r.date).toLocaleDateString('es-MX') : '—';
+        const dateStr = formatDateSafeClient(r.date);
         const serviceName = getServiceName(r);
         const moduleName = getModuleName(r);
-        const ticketRef = r.title || r.reportId || '—';
+        const parsed = parseClientReportDescription(r);
+        const ticketRef = parsed.ticket || r.title || r.reportId || '—';
+        const cleanDetail = parsed.detail || 'Sin detalle';
+        const st = r.status || 'Aprobado';
+        const statusStyle = st === 'Aprobado'
+            ? ''
+            : (st === 'Rechazado'
+                ? 'background:#fee2e2; color:#b91c1c; border-color:#fecaca;'
+                : 'background:#fef3c7; color:#b45309; border-color:#fde68a;');
 
         return `
             <tr>
                 <td class="cell-date">${dateStr}</td>
-                <td class="cell-service">${serviceName}</td>
-                <td><code style="background:#f1f5f9; padding:2px 6px; border-radius:4px; font-size:0.8rem;">${ticketRef}</code></td>
-                <td><span class="cell-module">${moduleName}</span></td>
+                <td class="cell-service">${escapeHtml(serviceName)}</td>
+                <td><code style="background:var(--client-bg-alt, #f1f5f9); padding:2px 6px; border-radius:4px; font-size:0.8rem;">${escapeHtml(ticketRef)}</code></td>
+                <td><span class="cell-module">${escapeHtml(moduleName)}</span></td>
                 <td class="cell-hours">${hrs.toFixed(1)}</td>
                 <td class="cell-rate">$${clientRate.toFixed(2)}</td>
                 <td class="cell-total">$${lineTotal.toFixed(2)}</td>
                 <td class="cell-description">
-                    <div style="font-weight: 500; margin-bottom: 2px;">${escapeHtml(r.description || 'Sin detalle')}</div>
+                    <div style="font-weight: 500; margin-bottom: 2px;">${escapeHtml(cleanDetail)}</div>
                     ${r.feedback ? `<small style="color:#0284c7; display:block;"><i class="fa-solid fa-comment-dots"></i> Testigo/Nota: ${escapeHtml(r.feedback)}</small>` : ''}
                 </td>
                 <td class="cell-status">
-                    <span class="crud-status-badge active" style="font-size:0.75rem;">● ${r.status || 'Aprobado'}</span>
+                    <span class="crud-status-badge ${st === 'Aprobado' ? 'active' : ''}" style="font-size:0.75rem; ${statusStyle}">● ${escapeHtml(st)}</span>
                 </td>
             </tr>
         `;
@@ -531,15 +595,16 @@ function exportHoursToExcel() {
     const rows = filteredReports.map(r => {
         const hrs = parseFloat(r.hours) || 0;
         const rate = getClientRate(r);
+        const parsed = parseClientReportDescription(r);
         return {
-            'Fecha': r.date ? new Date(r.date).toLocaleDateString('es-MX') : '—',
+            'Fecha': formatDateSafeClient(r.date),
             'Proyecto / Soporte': getServiceName(r),
-            'Ticket / Referencia': r.title || r.reportId || '—',
+            'Ticket / Referencia': parsed.ticket || r.title || r.reportId || '—',
             'Módulo': getModuleName(r),
             'Horas Justificadas': hrs,
             'Tarifa Pactada (MXN)': rate,
             'Importe Total (MXN)': hrs * rate,
-            'Descripción y Justificación de Actividad': r.description || '',
+            'Descripción y Justificación de Actividad': parsed.detail || '',
             'Notas de Validación / Testigos': r.feedback || '',
             'Estatus': r.status || 'Aprobado'
         };
@@ -629,17 +694,18 @@ function exportHoursToPDF() {
                     ${filteredReports.map(r => {
                         const hrs = parseFloat(r.hours) || 0;
                         const rate = getClientRate(r);
+                        const parsed = parseClientReportDescription(r);
                         return `
                             <tr>
-                                <td>${r.date ? new Date(r.date).toLocaleDateString('es-MX') : '—'}</td>
-                                <td><strong>${getServiceName(r)}</strong></td>
-                                <td><code>${r.title || r.reportId || '—'}</code></td>
-                                <td>${getModuleName(r)}</td>
+                                <td>${formatDateSafeClient(r.date)}</td>
+                                <td><strong>${escapeHtml(getServiceName(r))}</strong></td>
+                                <td><code>${escapeHtml(parsed.ticket || r.title || r.reportId || '—')}</code></td>
+                                <td>${escapeHtml(getModuleName(r))}</td>
                                 <td style="text-align:right; font-weight:bold;">${hrs.toFixed(1)}</td>
                                 <td style="text-align:right;">$${rate.toFixed(2)}</td>
                                 <td style="text-align:right; font-weight:bold;">$${(hrs * rate).toFixed(2)}</td>
                                 <td>
-                                    ${escapeHtml(r.description || '')}
+                                    ${escapeHtml(parsed.detail || '')}
                                     ${r.feedback ? `<br><small style="color:#0284c7;">Testigo: ${escapeHtml(r.feedback)}</small>` : ''}
                                 </td>
                             </tr>
@@ -1129,6 +1195,14 @@ function toggleClientNotifications(event) {
     const panel = document.getElementById('notificationsPanel');
     if (!panel) return;
 
+    // Cerrar menú de perfil si está abierto para evitar solapamientos
+    const dropdown = document.getElementById('clientProfileDropdown');
+    const profileBtn = document.getElementById('clientProfileBtn');
+    if (dropdown && dropdown.classList.contains('active')) {
+        dropdown.classList.remove('active');
+        if (profileBtn) profileBtn.classList.remove('active');
+    }
+
     const isOpen = panel.classList.contains('active');
     if (isOpen) {
         panel.classList.remove('active');
@@ -1196,7 +1270,7 @@ function renderClientNotifications(notifications) {
         <div class="notif-item ${n.read ? '' : 'unread'}" 
              data-notif-id="${n.notificationId}"
              data-type="${n.type}"
-             onclick="handleClientNotificationClick('${n.notificationId}', '${n.type}', '${n.actionUrl || ''}', this)">
+             onclick="handleClientNotificationClick('${n.notificationId}', '${n.type}', '${n.actionUrl || ''}', '${n.relatedId || ''}', this)">
             <div class="notif-icon type-${n.type}">
                 <i class="${iconMap[n.type] || 'fa-solid fa-bell'}"></i>
             </div>
@@ -1228,7 +1302,7 @@ function timeAgoClient(dateStr) {
     return date.toLocaleDateString('es-MX', { day: 'numeric', month: 'short' });
 }
 
-async function handleClientNotificationClick(notifId, type, actionUrl, element) {
+async function handleClientNotificationClick(notifId, type, actionUrl, relatedId, element) {
     try {
         await window.PortalDB.markNotificationAsRead(notifId);
         if (element) {
@@ -1245,8 +1319,23 @@ async function handleClientNotificationClick(notifId, type, actionUrl, element) 
     const panel = document.getElementById('notificationsPanel');
     if (panel) panel.classList.remove('active');
 
+    const text = (element ? element.textContent : '').toLowerCase();
+    const relId = String(relatedId || '').trim();
+
+    // Si es un contrato/SOW de un proyecto específico del cliente, abrir directo el expediente de ese proyecto
+    if ((type === 'contract_assigned' || type === 'contract_signed' || text.includes('sow') || text.includes('proyecto')) && relId) {
+        const matchedProj = (clientData.projects || []).find(p => (p.projectId || p.id) === relId);
+        if (matchedProj) {
+            switchClientSection('proyectos');
+            openClientProjectDocs(matchedProj.projectId || matchedProj.id, matchedProj.name);
+            return;
+        }
+    }
+
     // Navegar de forma inteligente a la sección correspondiente
-    if (actionUrl && typeof switchClientSection === 'function') {
+    if (text.includes('factur') || text.includes('pre-factura') || text.includes('corte')) {
+        switchClientSection('facturacion');
+    } else if (actionUrl && typeof switchClientSection === 'function') {
         switchClientSection(actionUrl);
     } else if (type === 'contract_assigned' || type === 'contract_signed' || type === 'documento_firmado') {
         switchClientSection('expedientes');
@@ -1255,8 +1344,6 @@ async function handleClientNotificationClick(notifId, type, actionUrl, element) 
     } else if (type === 'assignment_new') {
         switchClientSection('proyectos');
     } else {
-        // Si viene como 'system', deducir por el título o texto del elemento
-        const text = (element ? element.textContent : '').toLowerCase();
         if (text.includes('expediente') || text.includes('situación fiscal') || text.includes('csf') || text.includes('contrato') || text.includes('sow')) {
             switchClientSection('expedientes');
         } else if (text.includes('hora') || text.includes('actividad') || text.includes('reporte') || text.includes('conciliación')) {

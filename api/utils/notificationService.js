@@ -3,6 +3,7 @@ const User = require('../models/User');
 
 const DEFAULT_ICONS = {
   report_created: 'fa-solid fa-file-circle-plus',
+  report_validated: 'fa-solid fa-clipboard-check',
   report_approved: 'fa-solid fa-circle-check',
   report_rejected: 'fa-solid fa-circle-xmark',
   report_resubmitted: 'fa-solid fa-rotate',
@@ -98,9 +99,40 @@ async function notifyCompanyClients(companyId, { type, title, message, icon = nu
   }
 }
 
+/**
+ * Notifica a los Administradores Operativos asignados a una o varias empresas
+ */
+async function notifyOperationalAdminsForCompanies(companyIds = [], { type, title, message, icon = null, relatedId = null, actionUrl = null }) {
+  try {
+    const cleanIds = [...new Set((Array.isArray(companyIds) ? companyIds : [companyIds]).filter(Boolean))];
+    if (!cleanIds.length) return [];
+
+    const opAdmins = await User.find(
+      {
+        role: 'admin_operativo',
+        isActive: { $ne: false },
+        assignedCompanies: { $in: cleanIds }
+      },
+      'userId'
+    ).lean();
+
+    if (!opAdmins.length) return [];
+
+    const promises = opAdmins.map(u =>
+      createAndEmitNotification({ userId: u.userId, type, title, message, icon, relatedId, actionUrl })
+    );
+
+    return await Promise.all(promises);
+  } catch (err) {
+    console.error('❌ Error notificando a administradores operativos:', err.message);
+    return [];
+  }
+}
+
 module.exports = {
   createAndEmitNotification,
   notifyAdmins,
+  notifyOperationalAdminsForCompanies,
   notifyCompanyClients,
   DEFAULT_ICONS
 };

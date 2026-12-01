@@ -10,7 +10,7 @@ function isAdmin(req) {
 }
 
 async function getVisibleModuleIds(req) {
-  if (isAdmin(req)) return null;
+  if (isAdmin(req) || req.user?.role === 'admin_operativo') return null;
 
   if (req.user?.role === 'cliente') {
     const companyId = req.user.companyId;

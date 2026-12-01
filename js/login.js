@@ -80,10 +80,24 @@ function setupKeyboardNavigation() {
     });
 }
 
+function safeSetPrefetchCache(key, payload) {
+    try {
+        // Limpiar cachés de prefetch anteriores de cualquier rol para liberar cuota
+        localStorage.removeItem('arvic_admin_prefetched_data');
+        localStorage.removeItem('arvic_consultor_prefetched_data');
+        localStorage.removeItem('arvic_cliente_prefetched_data');
+        localStorage.setItem(key, JSON.stringify(payload));
+    } catch (storageErr) {
+        try { localStorage.removeItem(key); } catch (e) {}
+        console.warn(`⚠️ Prefetch omitido para ${key} (cuota de almacenamiento excedida); el panel cargará directo desde el servidor.`);
+    }
+}
+
 async function handleLogin(e) {
     e.preventDefault();
     
     const submitButton = document.querySelector('.login-btn');
+    if (submitButton && submitButton.disabled) return;
     const userId = document.getElementById('userId').value.trim();
     const password = document.getElementById('password').value;
     
@@ -105,13 +119,13 @@ async function handleLogin(e) {
         if (result.success) {
             showLoadingState(submitButton, true, 'Cargando datos del sistema...');
             
-            // Pre-cargar datos del portal según el rol (Consolidado)
-            if (result.user.role === 'admin') {
+            // Pre-cargar datos del portal según el rol (Consolidado, tolerante a cuota de localStorage)
+            if (result.user.role === 'admin' || result.user.role === 'admin_operativo') {
                 const res = await window.PortalDB.getAllAdminData();
                 if (res && res.success && res.data) {
                     window.PortalDB.prefillCacheFromAllData(res.data);
                     
-                    localStorage.setItem('arvic_admin_prefetched_data', JSON.stringify({
+                    safeSetPrefetchCache('arvic_admin_prefetched_data', {
                         users: window.PortalDB.cache.users,
                         companies: window.PortalDB.cache.companies,
                         projects: window.PortalDB.cache.projects,
@@ -123,7 +137,7 @@ async function handleLogin(e) {
                         taskAssignments: window.PortalDB.cache.taskAssignments,
                         tarifario: window.PortalDB.cache.tarifario,
                         timestamp: Date.now()
-                    }));
+                    });
                 } else {
                     throw new Error(res ? res.message : 'Error al precargar datos de Admin');
                 }
@@ -132,7 +146,7 @@ async function handleLogin(e) {
                 if (res && res.success && res.data) {
                     window.PortalDB.prefillConsultorCacheFromAllData(res.data);
                     
-                    localStorage.setItem('arvic_consultor_prefetched_data', JSON.stringify({
+                    safeSetPrefetchCache('arvic_consultor_prefetched_data', {
                         supportAssignmentsData: Object.values(window.PortalDB.cache.assignments || {}),
                         allProjectAssignments: Object.values(window.PortalDB.cache.projectAssignments || {}),
                         allTaskAssignments: Object.values(window.PortalDB.cache.taskAssignments || {}),
@@ -142,7 +156,7 @@ async function handleLogin(e) {
                         projectsList: Object.values(window.PortalDB.cache.projects || {}),
                         allReportsList: Object.values(window.PortalDB.cache.reports || {}),
                         timestamp: Date.now()
-                    }));
+                    });
                 } else {
                     throw new Error(res ? res.message : 'Error al precargar datos de Consultor');
                 }
@@ -151,7 +165,7 @@ async function handleLogin(e) {
                 if (res && res.success && res.data) {
                     window.PortalDB.prefillClienteCacheFromAllData(res.data);
                     
-                    localStorage.setItem('arvic_cliente_prefetched_data', JSON.stringify({
+                    safeSetPrefetchCache('arvic_cliente_prefetched_data', {
                         company: res.data.company,
                         companiesList: Object.values(window.PortalDB.cache.companies || {}),
                         supportsList: Object.values(window.PortalDB.cache.supports || {}),
@@ -160,7 +174,7 @@ async function handleLogin(e) {
                         allReportsList: Object.values(window.PortalDB.cache.reports || {}),
                         allTarifarioList: Object.values(window.PortalDB.cache.tarifario || {}),
                         timestamp: Date.now()
-                    }));
+                    });
                 } else {
                     console.warn('Advertencia al precargar datos de Cliente:', res?.message);
                 }
@@ -169,7 +183,7 @@ async function handleLogin(e) {
             showSuccess(`¡Bienvenido ${result.user.name}! Redirigiendo...`);
             
             // Guardar último usuario exitoso
-            localStorage.setItem('arvic_last_user_id', userId);
+            try { localStorage.setItem('arvic_last_user_id', userId); } catch (e) {}
             
             setTimeout(() => {
                 redirectToUserDashboard(result.user);
@@ -222,6 +236,7 @@ function redirectToUserDashboard(user = null) {
     // Redireccionar según el rol
     switch(currentUser.role) {
         case 'admin':
+        case 'admin_operativo':
             window.location.href = 'admin/dashboard.html';
             break;
         case 'consultor':
@@ -434,7 +449,7 @@ function toggleForgotPasswordView(showForgot) {
 
         // Restaurar texto de bienvenida
         const welcomeText = document.querySelector('.welcome-text');
-        if (welcomeText) welcomeText.textContent = 'Bienvenido al Portal de Gestión';
+        if (welcomeText) welcomeText.textContent = 'Portal de Gestión y Servicios';
 
         // Focus en usuario
         const userIdInput = document.getElementById('userId');
@@ -520,27 +535,6 @@ document.addEventListener('keydown', function(e) {
     // Escape para limpiar mensajes
     if (e.key === 'Escape') {
         hideMessages();
-    }
-    
-    // F5 para refresh con confirmación si hay datos en el formulario
-    if (e.key === 'F5') {
-        const form = document.getElementById('loginForm');
-        if (!form) return;
-        const formData = new FormData(form);
-        let hasData = false;
-        
-        for (let [key, value] of formData.entries()) {
-            if (value.trim()) {
-                hasData = true;
-                break;
-            }
-        }
-        
-        if (hasData) {
-            if (!confirm('¿Está seguro de recargar la página? Se perderán los datos ingresados.')) {
-                e.preventDefault();
-            }
-        }
     }
 });
 

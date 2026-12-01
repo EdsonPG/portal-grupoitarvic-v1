@@ -1349,6 +1349,60 @@ body.dark-mode .expediente-doc-details p strong {
     color: #e2e8f0;
 }
 
+[data-theme="dark"] .audit-table .cell-hours, body.dark-mode .audit-table .cell-hours {
+    color: #f8fafc !important;
+}
+
+[data-theme="dark"] .audit-table .cell-total, body.dark-mode .audit-table .cell-total,
+[data-theme="dark"] .summary-pill.total .value, body.dark-mode .summary-pill.total .value {
+    color: #4ade80 !important;
+}
+
+[data-theme="dark"] .audit-table code, body.dark-mode .audit-table code {
+    background: #1e294b !important;
+    color: #7dd3fc !important;
+}
+
+[data-theme="dark"] #clientProjectDocsModal [style*="background: #ffffff"],
+body.dark-mode #clientProjectDocsModal [style*="background: #ffffff"],
+[data-theme="dark"] #clientProjectDocsModal [style*="background: #f8fafc"],
+body.dark-mode #clientProjectDocsModal [style*="background: #f8fafc"] {
+    background: #0b1329 !important;
+    border-color: #1e294b !important;
+    color: #e2e8f0 !important;
+}
+
+[data-theme="dark"] #clientProjectDocsModal [style*="color: #0f172a"],
+body.dark-mode #clientProjectDocsModal [style*="color: #0f172a"],
+[data-theme="dark"] #clientProjectDocsModal [style*="color: #334155"],
+body.dark-mode #clientProjectDocsModal [style*="color: #334155"] {
+    color: #f8fafc !important;
+}
+
+[data-theme="dark"] #clientProjectDocsModal [style*="background: #f0fdf4"],
+body.dark-mode #clientProjectDocsModal [style*="background: #f0fdf4"] {
+    background: rgba(22, 163, 74, 0.16) !important;
+    border-color: rgba(74, 222, 128, 0.35) !important;
+}
+
+[data-theme="dark"] #clientProjectDocsModal [style*="background: #fefce8"],
+body.dark-mode #clientProjectDocsModal [style*="background: #fefce8"] {
+    background: rgba(202, 138, 4, 0.16) !important;
+    border-color: rgba(250, 204, 21, 0.35) !important;
+}
+
+[data-theme="dark"] #clientProjectDocsModal [style*="color: #166534"],
+[data-theme="dark"] #clientProjectDocsModal [style*="color: #15803d"],
+body.dark-mode #clientProjectDocsModal [style*="color: #166534"],
+body.dark-mode #clientProjectDocsModal [style*="color: #15803d"] {
+    color: #86efac !important;
+}
+
+[data-theme="dark"] #clientProjectDocsModal [style*="color: #713f12"],
+body.dark-mode #clientProjectDocsModal [style*="color: #713f12"] {
+    color: #fde047 !important;
+}
+
 [data-theme="dark"] .audit-table tbody tr:hover, body.dark-mode .audit-table tbody tr:hover {
     background: #172554;
 }
@@ -1461,6 +1515,20 @@ body.dark-mode .expediente-doc-details p strong {
     color: #94a3b8 !important;
 }
 
+/* Grids semánticos del Portal Cliente */
+.cliente-overview-grid {
+    display: grid;
+    grid-template-columns: 1.2fr 1fr;
+    gap: 24px;
+}
+
+.cliente-support-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin: 24px 0;
+}
+
 /* =========================================================================
    ADAPTABILIDAD MÓVIL PREMIUM — PORTAL CLIENTE (FASE 6)
    ========================================================================= */
@@ -1481,16 +1549,26 @@ body.dark-mode .expediente-doc-details p strong {
 
     .cliente-header {
         padding: 0 12px;
+        gap: 8px;
     }
     .cliente-header .header-content {
         height: 64px;
         gap: 8px;
     }
+    .cliente-header-center,
     .client-company-tag {
         display: none !important;
     }
+    .cliente-role-pill {
+        display: none !important;
+    }
+    .client-profile-info,
     .client-user-name {
         display: none !important;
+    }
+    .client-profile-btn {
+        padding: 4px 8px 4px 4px;
+        gap: 6px;
     }
     .cliente-sidebar {
         padding: 8px 12px;
@@ -1515,20 +1593,73 @@ body.dark-mode .expediente-doc-details p strong {
     .cliente-main-content {
         padding: 14px 12px 60px 12px;
     }
+    .cliente-overview-grid,
+    .cliente-support-grid {
+        grid-template-columns: 1fr !important;
+        gap: 14px;
+    }
+    .client-welcome-hero {
+        padding: 20px 16px;
+        border-radius: 12px;
+    }
+    .hero-title {
+        font-size: 1.35rem;
+    }
+    .hero-quick-actions {
+        flex-direction: column;
+        gap: 8px;
+    }
+    .hero-btn {
+        width: 100%;
+        justify-content: center;
+    }
+    .kpi-grid,
     .client-stats-grid,
     .client-kpi-grid {
         grid-template-columns: 1fr !important;
         gap: 12px;
     }
+    .cliente-card {
+        padding: 16px 14px;
+    }
+    .cliente-card-header {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 10px;
+    }
+    .audit-toolbar,
     .client-filter-bar {
         flex-direction: column;
         align-items: stretch;
         gap: 10px;
+        padding: 12px;
     }
+    .audit-filters-group,
+    .audit-actions-group {
+        width: 100%;
+        flex-direction: column;
+        align-items: stretch;
+    }
+    .audit-filter-control,
+    .audit-actions-group .btn-export,
     .client-filter-bar select,
     .client-filter-bar input,
     .client-filter-bar button {
         width: 100% !important;
+        min-width: 0 !important;
+        box-sizing: border-box;
+        justify-content: center;
+    }
+    .audit-summary-footer {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 10px;
+        padding: 14px;
+    }
+    .summary-pill {
+        flex-direction: row;
+        justify-content: space-between;
+        align-items: center;
     }
     .client-table-container {
         overflow-x: auto;
@@ -1555,8 +1686,14 @@ body.dark-mode .expediente-doc-details p strong {
         padding: 14px !important;
     }
     .client-profile-dropdown {
-        right: -10px;
-        min-width: 220px;
+        right: 0;
+        width: min(310px, calc(100vw - 24px));
+    }
+    .notif-panel {
+        right: 10px !important;
+        left: 10px !important;
+        width: auto !important;
+        max-width: none !important;
     }
 }
 

@@ -7,11 +7,12 @@
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
     <title>Portal Consultor - GRUPO IT ARVIC</title>
+    <script src="../js/consoleGuard.js?v=1"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-    <link rel="stylesheet" href="../css/shared.css?v=65">
-    <link rel="stylesheet" href="../css/consultor.css?v=65">
-    <link rel="stylesheet" href="../css/chat.css?v=65">
-    <link rel="stylesheet" href="../css/notifications.css?v=65">
+    <link rel="stylesheet" href="../css/shared.css?v=69">
+    <link rel="stylesheet" href="../css/consultor.css?v=71">
+    <link rel="stylesheet" href="../css/chat.css?v=70">
+    <link rel="stylesheet" href="../css/notifications.css?v=70">
     <link rel="stylesheet" href="../css/activity-report.css?v=65">
     <link rel="stylesheet" href="../css/account-tabs.css?v=65">
 
@@ -84,9 +85,8 @@
                                 </div>
                             </div>
 
-                            <!-- Status selector -->
+                            <!-- Status selector chips -->
                             <div class="settings-status-bar">
-                                <span class="settings-status-label">Estado:</span>
                                 <button class="settings-status-opt active" data-status="online" onclick="setUserStatus('online')" title="En línea">
                                     <span class="status-dot online"></span> En línea
                                 </button>
@@ -100,25 +100,25 @@
 
                             <div class="settings-menu-items">
                                 <div class="settings-menu-group">
-                                    <div class="settings-group-title"><i class="fa-solid fa-user-circle"></i> Mi Cuenta</div>
+                                    <div class="settings-group-title">MI CUENTA</div>
                                     <button class="settings-dropdown-link" onclick="openMyAccountSection('datos')">
-                                        <i class="fa-solid fa-id-card"></i>
+                                        <i class="fa-regular fa-user"></i>
                                         <span>Mis Datos</span>
+                                    </button>
+                                    <button class="settings-dropdown-link" onclick="triggerPhotoUpload()">
+                                        <i class="fa-regular fa-camera"></i>
+                                        <span>Cambiar Foto de Perfil</span>
                                     </button>
                                 </div>
 
                                 <div class="settings-menu-group">
-                                    <div class="settings-group-title"><i class="fa-solid fa-gear"></i> Ajustes</div>
-                                    <button class="settings-dropdown-link" onclick="triggerPhotoUpload()">
-                                        <i class="fa-solid fa-camera"></i>
-                                        <span>Cambiar Foto de Perfil</span>
-                                    </button>
+                                    <div class="settings-group-title">AJUSTES</div>
                                     <button class="settings-dropdown-link" onclick="showChangePassword()">
                                         <i class="fa-solid fa-shield-halved"></i>
                                         <span>Seguridad y Contraseña</span>
                                     </button>
                                     <div class="settings-menu-item settings-toggle-item" id="darkModeToggle" onclick="toggleDarkMode()">
-                                        <i class="fa-solid fa-moon"></i>
+                                        <i class="fa-regular fa-moon"></i>
                                         <span>Modo Oscuro</span>
                                         <div class="settings-toggle-track">
                                             <div class="settings-toggle-thumb"></div>
@@ -132,7 +132,7 @@
                             </div>
 
                             <div class="settings-footer">
-                                Portal ARVIC v1.0.0
+                                Portal ARVIC v1.2.0
                             </div>
                         </div>
 
@@ -200,15 +200,27 @@
         <div id="notificationsPanel" class="notif-panel">
             <div class="notif-panel-content">
                 <div class="notif-panel-header">
-                    <h3><i class="fa-solid fa-bell"></i> Notificaciones</h3>
+                    <h3>Notificaciones</h3>
                     <div class="notif-header-actions">
-                        <button class="notif-mark-all" onclick="markAllNotificationsRead()" title="Marcar todas como leídas">
-                            <i class="fa-solid fa-check-double"></i>
+                        <button class="notif-mark-all-pill" onclick="markAllNotificationsRead()" title="Marcar todas como leídas">
+                            <i class="fa-solid fa-check"></i> <span>Marcar todo como leído</span>
                         </button>
-                        <button class="help-panel-close" onclick="toggleNotificationsPanel()">
+                        <button class="notif-panel-close-btn" onclick="toggleNotificationsPanel()" title="Cerrar">
                             <i class="fa-solid fa-xmark"></i>
                         </button>
                     </div>
+                </div>
+                <!-- Pestañas de filtrado -->
+                <div class="notif-tabs-bar">
+                    <button class="notif-tab active" data-tab="all" onclick="filterConsultorNotifTab('all', this)">
+                        Todas <span class="notif-tab-badge" id="notifTabAllBadge">0</span>
+                    </button>
+                    <button class="notif-tab" data-tab="pending" onclick="filterConsultorNotifTab('pending', this)">
+                        Pendientes
+                    </button>
+                    <button class="notif-tab" data-tab="system" onclick="filterConsultorNotifTab('system', this)">
+                        Sistema
+                    </button>
                 </div>
                 <div class="notif-panel-body" id="notificationsList">
                     <div class="notif-empty">
@@ -388,6 +400,9 @@
                                 <span class="week-status-text">Borrador</span>
                             </div>
                         </div>
+
+                        <!-- Banner de Reglas Operativas (Fin de Semana / Ventana / Prórroga) -->
+                        <div id="timesheetPolicyBanner" style="display:none; margin-bottom: 14px; padding: 12px 16px; border-radius: 10px; border: 1px solid #cbd5e1; background: #f8fafc; font-size: 0.85rem; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;"></div>
 
                         <!-- Timesheet Grid -->
                         <div class="timesheet-grid-container">
@@ -678,6 +693,7 @@
             <div class="info-display" style="margin-bottom: 16px;">
                 <p id="submitConfirmSummary" style="margin: 0; font-weight: 600;"></p>
             </div>
+            <div id="submitConfirmZeroWarning" style="display:none; margin-bottom: 14px; padding: 10px 14px; border-radius: 8px; background: #fffbeb; border: 1px solid #fde68a; color: #92400e; font-size: 0.84rem; line-height: 1.45;"></div>
             <p style="font-size: 0.85rem; color: var(--gray-600);">
                 <i class="fa-solid fa-triangle-exclamation" style="color: #f59e0b;"></i>
                 Una vez enviado, <strong>no podrás hacer cambios</strong> hasta que sea revisado por un administrador.
@@ -701,18 +717,18 @@
     </div>
 
     <!-- Scripts en orden correcto -->
-    <script src="../js/databaseMongoDB.js?v=43"></script>
+    <script src="../js/databaseMongoDB.js?v=54"></script>
     <script src="../js/modules/toastSystem.js?v=43"></script>
-    <script src="../js/auth.js?v=43"></script>
+    <script src="../js/auth.js?v=53"></script>
     <script src="../js/utils.js?v=43"></script>
-    <script src="../js/settings-menu.js?v=43"></script>
+    <script src="../js/settings-menu.js?v=36"></script>
     <script src="../js/csf-parser.js?v=43"></script>
-    <script src="../js/account-tabs.js?v=43"></script>
-    <script src="consultor.js?v=44"></script>
+    <script src="../js/account-tabs.js?v=45"></script>
+    <script src="consultor.js?v=58"></script>
     <script src="../js/module-acronym-utils.js?v=43"></script>
     <script src="../js/activity-report-generator.js?v=43"></script>
-    <script src="../js/supportBot.js?v=43"></script>
-    <script src="../js/chatWidget.js?v=43"></script>
+    <script src="../js/supportBot.js?v=53"></script>
+    <script src="../js/chatWidget.js?v=53"></script>
 
 </body>
 </html>

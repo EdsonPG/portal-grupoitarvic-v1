@@ -1578,6 +1578,140 @@ class PortalDatabase {
         }
     }
 
+    async massUpdateReports(reportIds, status, feedback = undefined, timesheetId = undefined, preApprovalNote = undefined) {
+        try {
+            const payload = { reportIds, status };
+            if (feedback !== undefined) payload.feedback = feedback;
+            if (timesheetId) payload.timesheetId = timesheetId;
+            if (preApprovalNote !== undefined) payload.preApprovalNote = preApprovalNote;
+
+            const response = await fetch(`${this.API_URL}/reports/mass-update`, {
+                method: 'PUT',
+                headers: this.getHeaders(),
+                body: JSON.stringify(payload)
+            });
+            const result = await response.json();
+
+            if (result.success) {
+                if (this.cache && this.cache.reports) {
+                    reportIds.forEach(id => {
+                        if (this.cache.reports[id]) {
+                            this.cache.reports[id].status = status;
+                            if (feedback !== undefined) this.cache.reports[id].feedback = feedback;
+                        }
+                    });
+                }
+                return { success: true, modifiedCount: result.modifiedCount, message: result.message };
+            }
+
+            return { success: false, message: result.message || 'Error en actualización masiva' };
+        } catch (error) {
+            console.error('❌ Error en massUpdateReports:', error);
+            return { success: false, message: 'Error de conexión' };
+        }
+    }
+
+    // === PERMISOS SEMANALES (FIN DE SEMANA / ENVÍO EXTEMPORÁNEO) Y HORAS EXTRAS ===
+    async getTimesheetPermissions(params = {}) {
+        try {
+            const q = new URLSearchParams();
+            if (params.userId) q.set('userId', params.userId);
+            if (params.weekStart) q.set('weekStart', params.weekStart);
+            if (params.onlyPendingRequests) q.set('onlyPendingRequests', 'true');
+            const qs = q.toString();
+            const res = await fetch(`${this.API_URL}/timesheet-permissions${qs ? '?' + qs : ''}`, {
+                headers: this.getHeaders()
+            });
+            return await res.json();
+        } catch (error) {
+            console.error('❌ Error obteniendo permisos de timesheet:', error);
+            return { success: false, data: [], message: 'Error de conexión' };
+        }
+    }
+
+    async requestTimesheetPermission(weekStart, requestType, reason = '') {
+        try {
+            const res = await fetch(`${this.API_URL}/timesheet-permissions/request`, {
+                method: 'POST',
+                headers: this.getHeaders(),
+                body: JSON.stringify({ weekStart, requestType, reason })
+            });
+            return await res.json();
+        } catch (error) {
+            console.error('❌ Error solicitando permiso:', error);
+            return { success: false, message: 'Error de conexión' };
+        }
+    }
+
+    async grantTimesheetPermission(payload) {
+        try {
+            const res = await fetch(`${this.API_URL}/timesheet-permissions/grant`, {
+                method: 'PUT',
+                headers: this.getHeaders(),
+                body: JSON.stringify(payload)
+            });
+            return await res.json();
+        } catch (error) {
+            console.error('❌ Error otorgando permiso:', error);
+            return { success: false, message: 'Error de conexión' };
+        }
+    }
+
+    async getPendingConsultorsForWeek(weekStart = '') {
+        try {
+            const qs = weekStart ? `?weekStart=${encodeURIComponent(weekStart)}` : '';
+            const res = await fetch(`${this.API_URL}/timesheet-permissions/pending-consultors${qs}`, {
+                headers: this.getHeaders()
+            });
+            return await res.json();
+        } catch (error) {
+            console.error('❌ Error consultando consultores pendientes:', error);
+            return { success: false, pending: [], message: 'Error de conexión' };
+        }
+    }
+
+    async resolveOvertimeDecision(reportIds, decision, note = '', expandMaxHours = false, timesheetId = undefined) {
+        try {
+            const payload = { reportIds, decision, note, expandMaxHours };
+            if (timesheetId) payload.timesheetId = timesheetId;
+            const res = await fetch(`${this.API_URL}/reports/overtime-decision`, {
+                method: 'PUT',
+                headers: this.getHeaders(),
+                body: JSON.stringify(payload)
+            });
+            const result = await res.json();
+            if (result.success && this.cache && this.cache.reports) {
+                reportIds.forEach(id => {
+                    if (this.cache.reports[id]) {
+                        this.cache.reports[id].overtimeStatus = decision;
+                        this.cache.reports[id].overtimeNote = note;
+                        if (decision === 'Rechazada') this.cache.reports[id].status = 'Rechazado';
+                    }
+                });
+            }
+            return result;
+        } catch (error) {
+            console.error('❌ Error resolviendo horas extras:', error);
+            return { success: false, message: 'Error de conexión' };
+        }
+    }
+
+    async saveOvertimeOperationalNote(reportIds, note = '', timesheetId = undefined) {
+        try {
+            const payload = { reportIds, note };
+            if (timesheetId) payload.timesheetId = timesheetId;
+            const res = await fetch(`${this.API_URL}/reports/overtime-note`, {
+                method: 'PUT',
+                headers: this.getHeaders(),
+                body: JSON.stringify(payload)
+            });
+            return await res.json();
+        } catch (error) {
+            console.error('❌ Error guardando nota operativa de horas extras:', error);
+            return { success: false, message: 'Error de conexión' };
+        }
+    }
+
     async resubmitReport(reportId, updateData = {}) {
         try {
             const updates = {
@@ -1689,7 +1823,7 @@ class PortalDatabase {
                 reportId: reportId,
                 fileName: reportData.fileName,
                 reportType: reportData.reportType,
-                generatedBy: reportData.generatedBy || 'Hector Perez',
+                generatedBy: reportData.generatedBy || window.AuthSys?.getCurrentUser()?.name || 'Administrador',
                 dateRange: reportData.dateRange,
                 recordCount: reportData.recordCount || 0,
                 totalHours: reportData.totalHours || 0,
@@ -2459,8 +2593,15 @@ async getTarifario() {
     reconstructTimesheetsFromReports(reportsArray) {
         if (!reportsArray || !Array.isArray(reportsArray)) return;
 
-        // Helper local para decodificar descripción
-        const deserializeDescription = (description) => {
+        // Helper local para decodificar descripción y ticket
+        const deserializeDescription = (description, reportTicket = '') => {
+            if (reportTicket && reportTicket.trim()) {
+                const cleanDesc = description?.replace(/^\[TICKET:.*?\]\s*/, '') || '';
+                return {
+                    ticket: reportTicket.trim(),
+                    detail: cleanDesc
+                };
+            }
             const match = description?.match(/^\[TICKET:(.*?)\] (.*)$/);
             if (match) {
                 return {
@@ -2489,17 +2630,19 @@ async getTarifario() {
             const dateStr = report.reportDate || report.date;
             if (!userId || !dateStr) return;
             
-            const baseDateStr = dateStr.split('T')[0];
-            const d = new Date(baseDateStr + 'T00:00:00');
+            const baseDateStr = String(dateStr).split('T')[0];
+            const [py, pm, pd] = baseDateStr.split('-').map(Number);
+            if (!py || !pm || !pd) return;
+            const d = new Date(Date.UTC(py, pm - 1, pd));
             if (isNaN(d.getTime())) return;
             
-            // Calculate Monday
-            const day = d.getDay();
-            const diff = d.getDate() - day + (day === 0 ? -6 : 1);
-            const monday = new Date(d.setDate(diff));
-            const y = monday.getFullYear();
-            const m = String(monday.getMonth() + 1).padStart(2, '0');
-            const dayNum = String(monday.getDate()).padStart(2, '0');
+            // Calculate Monday (UTC calendar math, immune to browser TZ/DST)
+            const day = d.getUTCDay();
+            const diff = day === 0 ? -6 : 1 - day;
+            d.setUTCDate(d.getUTCDate() + diff);
+            const y = d.getUTCFullYear();
+            const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+            const dayNum = String(d.getUTCDate()).padStart(2, '0');
             const weekStartStr = `${y}-${m}-${dayNum}`;
             
             const key = `${userId}_${weekStartStr}`;
@@ -2513,25 +2656,28 @@ async getTarifario() {
             groups[key].reports.push(report);
         });
         
-        // Load current arvic_timesheets
+        // Load current arvic_timesheets (prefer in-memory full cache over lightweight localStorage copy)
         let timesheets = {};
-        try {
-            const data = localStorage.getItem('arvic_timesheets');
-            if (data) timesheets = JSON.parse(data);
-        } catch (e) {
-            console.error('Error parsing arvic_timesheets:', e);
+        if (this._timesheetsMemory && typeof this._timesheetsMemory === 'object') {
+            timesheets = { ...this._timesheetsMemory };
+        } else {
+            try {
+                const data = localStorage.getItem('arvic_timesheets');
+                if (data) timesheets = JSON.parse(data);
+            } catch (e) {
+                console.error('Error parsing arvic_timesheets:', e);
+            }
         }
         
         // Reconstruct timesheets
         Object.values(groups).forEach(group => {
             const { userId, weekStart, reports } = group;
             
-            const weekStartObj = new Date(weekStart + 'T00:00:00');
-            const sunday = new Date(weekStartObj);
-            sunday.setDate(sunday.getDate() + 6);
-            const y = sunday.getFullYear();
-            const m = String(sunday.getMonth() + 1).padStart(2, '0');
-            const d = String(sunday.getDate()).padStart(2, '0');
+            const [wy, wm, wd] = weekStart.split('-').map(Number);
+            const sunday = new Date(Date.UTC(wy, wm - 1, wd + 6));
+            const y = sunday.getUTCFullYear();
+            const m = String(sunday.getUTCMonth() + 1).padStart(2, '0');
+            const d = String(sunday.getUTCDate()).padStart(2, '0');
             const weekEndStr = `${y}-${m}-${d}`;
             
             const timesheetId = `ts_${userId}_${weekStart.replace(/-/g, '')}`;
@@ -2541,33 +2687,76 @@ async getTarifario() {
             const entriesMap = {};
             let totalWeekHours = 0;
             const generatedReportIds = [];
+            const pendingReportIds = [];
+            const validatedReportIds = [];
+            const approvedUnlockableReportIds = [];
+            const overtimeReportIds = [];
+            const overtimeStatusesSet = new Set();
+            const overtimeNotesSet = new Set();
+            const preApprovedByNamesSet = new Set();
+            const preApprovalNotesSet = new Set();
             
             let hasPending = false;
+            let hasValidated = false;
             let hasRejected = false;
             let hasBorrador = false;
+            let hasApproved = false;
             let rejectionReason = null;
+
+            // Determinar si la semana ya tiene reportes enviados (Pendiente/Validado/Aprobado/Rechazado)
+            const hasSubmittedReports = reports.some(r => {
+                const st = r.status || r.estado || 'Pendiente';
+                return st !== 'Borrador';
+            });
+
+            // Si ya existen reportes enviados/aprobados en esa semana, ignorar borradores huérfanos residuales para no duplicar horas ni revertir estado a Borrador
+            const effectiveReports = hasSubmittedReports
+                ? reports.filter(r => (r.status || r.estado || 'Pendiente') !== 'Borrador')
+                : reports;
             
-            reports.forEach(report => {
+            effectiveReports.forEach(report => {
                 const reportId = report.reportId || report.id || report._id;
+                const isLocked = Boolean(report.periodLocked || report.billingStatus === 'Cerrado');
                 generatedReportIds.push(reportId);
                 
                 const repStatus = report.status || report.estado || 'Pendiente';
                 if (repStatus === 'Pendiente' || repStatus === 'Resubmitted') {
                     hasPending = true;
+                    if (!isLocked) pendingReportIds.push(reportId);
+                } else if (repStatus === 'Validado') {
+                    hasValidated = true;
+                    if (!isLocked) validatedReportIds.push(reportId);
+                    if (report.preApprovedByName) preApprovedByNamesSet.add(String(report.preApprovedByName).trim());
                 } else if (repStatus === 'Rechazado') {
                     hasRejected = true;
                     if (report.feedback) {
                         rejectionReason = report.feedback;
                     }
+                } else if (repStatus === 'Aprobado') {
+                    hasApproved = true;
+                    if (!isLocked) approvedUnlockableReportIds.push(reportId);
+                    if (report.preApprovedByName) preApprovedByNamesSet.add(String(report.preApprovedByName).trim());
                 } else if (repStatus === 'Borrador') {
                     hasBorrador = true;
+                }
+
+                if (report.preApprovalNote && String(report.preApprovalNote).trim()) {
+                    preApprovalNotesSet.add(String(report.preApprovalNote).trim());
+                }
+
+                if (report.isOvertime) {
+                    overtimeReportIds.push(reportId);
+                    overtimeStatusesSet.add(report.overtimeStatus || 'Pendiente Autorización');
+                    if (report.overtimeNote && String(report.overtimeNote).trim()) {
+                        overtimeNotesSet.add(String(report.overtimeNote).trim());
+                    }
                 }
                 
                 const hours = parseFloat(report.hours) || 0;
                 totalWeekHours += hours;
                 
                 const assignmentId = report.assignmentId;
-                const { ticket, detail } = deserializeDescription(report.description);
+                const { ticket, detail } = deserializeDescription(report.description, report.ticket);
 
                 // Extraer el rowId real desde el reportId si tiene el formato de borrador
                 // rep_draft_${userId}_${rowId}_${YYYYMMDD}
@@ -2592,27 +2781,72 @@ async getTarifario() {
                         assignmentLabel: label,
                         ticket: ticket,
                         days: {
-                            mon: { hours: 0, detail: '' },
-                            tue: { hours: 0, detail: '' },
-                            wed: { hours: 0, detail: '' },
-                            thu: { hours: 0, detail: '' },
-                            fri: { hours: 0, detail: '' },
-                            sat: { hours: 0, detail: '' },
-                            sun: { hours: 0, detail: '' }
+                            mon: { hours: 0, detail: '', evidence: [] },
+                            tue: { hours: 0, detail: '', evidence: [] },
+                            wed: { hours: 0, detail: '', evidence: [] },
+                            thu: { hours: 0, detail: '', evidence: [] },
+                            fri: { hours: 0, detail: '', evidence: [] },
+                            sat: { hours: 0, detail: '', evidence: [] },
+                            sun: { hours: 0, detail: '', evidence: [] }
                         },
                         totalHours: 0
                     };
                 }
                 
-                const repDate = new Date((report.date || report.reportDate).split('T')[0] + 'T00:00:00');
-                const dayIndex = repDate.getDay();
+                const repDateStr = String(report.date || report.reportDate).split('T')[0];
+                const [ry, rm, rd] = repDateStr.split('-').map(Number);
+                const repDate = new Date(Date.UTC(ry, rm - 1, rd));
+                const dayIndex = repDate.getUTCDay();
                 const dayKey = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][dayIndex];
-                
-                entriesMap[groupKey].days[dayKey].hours = hours;
+                const cell = entriesMap[groupKey].days[dayKey];
+                const hadPrevious = (Number(cell.hours) || 0) > 0 && Boolean(cell.reportId);
+
                 const rawDesc = detail || '';
                 const cleanDesc = (rawDesc === 'JUSTIFICACION_PENDIENTE' || rawDesc.startsWith('Horas registradas:')) ? '' : rawDesc;
-                entriesMap[groupKey].days[dayKey].detail = cleanDesc;
-                entriesMap[groupKey].totalHours += hours;
+                const repEvidence = Array.isArray(report.evidence) ? report.evidence : [];
+
+                if (hadPrevious) {
+                    // Acumular cuando hay más de un reporte el mismo día/asignación (ej. Horas Adicionales)
+                    cell.hours = Number(((Number(cell.hours) || 0) + hours).toFixed(2));
+                    if (cleanDesc) {
+                        if (!cell.detail) cell.detail = cleanDesc;
+                        else if (!cell.detail.includes(cleanDesc)) cell.detail = `${cell.detail}\n---\n${cleanDesc}`;
+                    }
+                    if (repEvidence.length > 0) {
+                        cell.evidence = [...(Array.isArray(cell.evidence) ? cell.evidence : []), ...repEvidence];
+                    }
+                    const existingIds = Array.isArray(cell.reportIds) ? cell.reportIds : [cell.reportId];
+                    cell.reportIds = [...existingIds, reportId];
+                    // Priorizar estado más activo si hay mezcla (Rechazado > Pendiente > Validado > Aprobado)
+                    if (repStatus === 'Rechazado' || cell.status === 'Rechazado') cell.status = 'Rechazado';
+                    else if (repStatus === 'Pendiente' || repStatus === 'Resubmitted' || cell.status === 'Pendiente' || cell.status === 'Resubmitted') cell.status = 'Pendiente';
+                    else if (repStatus === 'Validado' || cell.status === 'Validado') cell.status = 'Validado';
+                    else cell.status = repStatus;
+                    cell.isOvertime = Boolean(cell.isOvertime || report.isOvertime);
+                    cell.overtimeHours = Number(((Number(cell.overtimeHours) || 0) + (Number(report.overtimeHours) || 0)).toFixed(2));
+                    if (report.isOvertime) {
+                        cell.overtimeStatus = report.overtimeStatus || cell.overtimeStatus || 'Pendiente Autorización';
+                        if (report.overtimeNote) cell.overtimeNote = report.overtimeNote;
+                    }
+                    cell.periodLocked = Boolean(cell.periodLocked && isLocked);
+                    cell.hasLockedPart = Boolean(cell.hasLockedPart || cell.periodLocked || isLocked);
+                    cell.isAdditionalSubmission = Boolean(cell.isAdditionalSubmission || report.isAdditionalSubmission);
+                } else {
+                    cell.hours = hours;
+                    cell.detail = cleanDesc;
+                    cell.evidence = repEvidence;
+                    cell.status = repStatus;
+                    cell.reportId = reportId;
+                    cell.reportIds = [reportId];
+                    cell.isOvertime = Boolean(report.isOvertime);
+                    cell.overtimeHours = Number(report.overtimeHours) || 0;
+                    cell.overtimeStatus = report.overtimeStatus || 'Ninguna';
+                    cell.overtimeNote = report.overtimeNote || '';
+                    cell.periodLocked = isLocked;
+                    cell.hasLockedPart = isLocked;
+                    cell.isAdditionalSubmission = Boolean(report.isAdditionalSubmission);
+                }
+                entriesMap[groupKey].totalHours = Number(((entriesMap[groupKey].totalHours || 0) + hours).toFixed(2));
             });
             
             let status = 'Borrador';
@@ -2620,9 +2854,20 @@ async getTarifario() {
                 status = 'Rechazado';
             } else if (hasPending) {
                 status = 'Pendiente';
+            } else if (hasValidated) {
+                status = 'Validado';
+            } else if (hasApproved) {
+                status = 'Aprobado';
             } else if (!hasBorrador) {
                 status = 'Aprobado';
             }
+
+            const totalOvertimeHours = effectiveReports.reduce((sum, r) => sum + (r.isOvertime ? (Number(r.overtimeHours) || 0) : 0), 0);
+            const hasPendingOvertime = effectiveReports.some(r => r.isOvertime && r.overtimeStatus === 'Pendiente Autorización');
+            const isPeriodLocked = effectiveReports.some(r => r.periodLocked || r.billingStatus === 'Cerrado');
+            const allPeriodLocked = effectiveReports.length > 0 && effectiveReports.every(r => r.periodLocked || r.billingStatus === 'Cerrado');
+            const isLateSubmission = effectiveReports.some(r => r.isLateSubmission);
+            const hasAdditionalSubmission = effectiveReports.some(r => r.isAdditionalSubmission);
             
             // Resolve userName
             let userName = existing.userName || '';
@@ -2645,9 +2890,23 @@ async getTarifario() {
                 weekStart,
                 weekEnd: weekEndStr,
                 entries: Object.values(entriesMap),
-                totalWeekHours,
-                status: existing.status === 'Borrador' ? 'Borrador' : status,
+                totalWeekHours: Number(totalWeekHours.toFixed(2)),
+                status,
+                totalOvertimeHours: Number(totalOvertimeHours.toFixed(2)),
+                hasPendingOvertime,
+                overtimeReportIds,
+                overtimeStatuses: Array.from(overtimeStatusesSet),
+                overtimeNotes: Array.from(overtimeNotesSet),
+                isPeriodLocked,
+                allPeriodLocked,
+                isLateSubmission,
+                hasAdditionalSubmission,
                 generatedReportIds,
+                pendingReportIds,
+                validatedReportIds,
+                approvedUnlockableReportIds,
+                preApprovedByNames: Array.from(preApprovedByNamesSet),
+                preApprovalNotes: Array.from(preApprovalNotesSet),
                 submittedAt: existing.submittedAt || reports[0].createdAt || new Date().toISOString(),
                 reviewedAt: existing.reviewedAt || null,
                 reviewedBy: existing.reviewedBy || null,
@@ -2675,7 +2934,54 @@ async getTarifario() {
                 ts.updatedAt = new Date().toISOString();
             }
         });
-        localStorage.setItem('arvic_timesheets', JSON.stringify(timesheets));
+        this._persistTimesheetsSafe(timesheets);
+    }
+
+    _stripHeavyEvidenceForStorage(timesheets) {
+        const lightweight = {};
+        Object.keys(timesheets || {}).forEach(tsId => {
+            const ts = timesheets[tsId];
+            if (!ts) return;
+            lightweight[tsId] = {
+                ...ts,
+                entries: Array.isArray(ts.entries) ? ts.entries.map(entry => {
+                    const cleanDays = {};
+                    if (entry && entry.days) {
+                        Object.keys(entry.days).forEach(dk => {
+                            const cell = entry.days[dk];
+                            if (!cell) return;
+                            const cleanEv = Array.isArray(cell.evidence)
+                                ? cell.evidence.filter(ev => ev && ev.url && !String(ev.url).startsWith('data:'))
+                                : [];
+                            cleanDays[dk] = { ...cell, evidence: cleanEv };
+                        });
+                    }
+                    return { ...entry, days: cleanDays };
+                }) : []
+            };
+        });
+        return lightweight;
+    }
+
+    _persistTimesheetsSafe(timesheets) {
+        // Mantener siempre la copia completa (con imágenes base64 de evidencias) en memoria RAM
+        this._timesheetsMemory = timesheets || {};
+        try {
+            // En localStorage guardar versión ligera (sin data:image base64) para no agotar la cuota de 5MB
+            const light = this._stripHeavyEvidenceForStorage(this._timesheetsMemory);
+            localStorage.setItem('arvic_timesheets', JSON.stringify(light));
+        } catch (err) {
+            console.warn('⚠️ Cuota de localStorage alcanzada al guardar arvic_timesheets, liberando cachés temporales:', err.message);
+            try {
+                localStorage.removeItem('arvic_admin_prefetched_data');
+                localStorage.removeItem('arvic_consultor_prefetched_data');
+                localStorage.removeItem('arvic_cliente_prefetched_data');
+                const light = this._stripHeavyEvidenceForStorage(this._timesheetsMemory);
+                localStorage.setItem('arvic_timesheets', JSON.stringify(light));
+            } catch (retryErr) {
+                console.warn('⚠️ Usando caché de timesheets solo en memoria:', retryErr.message);
+            }
+        }
     }
 
     async syncTimesheetsFromDB(userId) {
@@ -2686,11 +2992,16 @@ async getTarifario() {
         }
     }
 
-    // === GESTIÓN DE TIMESHEETS SEMANALES (localStorage temporal) ===
+    // === GESTIÓN DE TIMESHEETS SEMANALES (memoria completa + localStorage ligero) ===
     getTimesheets() {
+        if (this._timesheetsMemory && typeof this._timesheetsMemory === 'object') {
+            return this._timesheetsMemory;
+        }
         try {
             const data = localStorage.getItem('arvic_timesheets');
-            return data ? JSON.parse(data) : {};
+            const parsed = data ? JSON.parse(data) : {};
+            this._timesheetsMemory = parsed;
+            return parsed;
         } catch (e) {
             console.error('Error reading timesheets:', e);
             return {};
@@ -2711,7 +3022,19 @@ async getTarifario() {
 
     createTimesheet(tsData) {
         const timesheets = this.getTimesheets();
-        const timesheetId = `ts_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
+        const timesheetId = (tsData.userId && tsData.weekStart)
+            ? `ts_${tsData.userId}_${tsData.weekStart.replace(/-/g, '')}`
+            : `ts_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
+
+        // Limpiar cualquier timesheet duplicado para el mismo userId y weekStart
+        if (tsData.userId && tsData.weekStart) {
+            Object.keys(timesheets).forEach(id => {
+                const item = timesheets[id];
+                if (item && item.userId === tsData.userId && item.weekStart === tsData.weekStart && id !== timesheetId) {
+                    delete timesheets[id];
+                }
+            });
+        }
 
         const newTimesheet = {
             timesheetId,
@@ -2723,7 +3046,7 @@ async getTarifario() {
             totalWeekHours: tsData.totalWeekHours || 0,
             status: tsData.status || 'Borrador',
             generatedReportIds: tsData.generatedReportIds || [],
-            submittedAt: null,
+            submittedAt: tsData.submittedAt || null,
             reviewedAt: null,
             reviewedBy: null,
             rejectionReason: null,
@@ -2732,8 +3055,31 @@ async getTarifario() {
         };
 
         timesheets[timesheetId] = newTimesheet;
-        localStorage.setItem('arvic_timesheets', JSON.stringify(timesheets));
+        this._persistTimesheetsSafe(timesheets);
         return { success: true, timesheet: newTimesheet };
+    }
+
+    async getNextTicket(companyId, assignmentId, projectId, supportId, assignmentType) {
+        try {
+            const token = localStorage.getItem('arvic_token');
+            const query = new URLSearchParams();
+            if (companyId) query.set('companyId', companyId);
+            if (assignmentId) query.set('assignmentId', assignmentId);
+            if (projectId) query.set('projectId', projectId);
+            if (supportId) query.set('supportId', supportId);
+            if (assignmentType) query.set('assignmentType', assignmentType);
+
+            const res = await fetch(`${this.API_URL}/reports/next-ticket?${query.toString()}`, {
+                headers: {
+                    'Authorization': token ? `Bearer ${token}` : '',
+                    'Content-Type': 'application/json'
+                }
+            });
+            return await res.json();
+        } catch (e) {
+            console.error('Error fetching next ticket:', e);
+            return { success: false, message: e.message };
+        }
     }
 
     updateTimesheet(timesheetId, updateData) {
@@ -2747,7 +3093,7 @@ async getTarifario() {
             ...updateData,
             updatedAt: new Date().toISOString()
         };
-        localStorage.setItem('arvic_timesheets', JSON.stringify(timesheets));
+        this._persistTimesheetsSafe(timesheets);
         return { success: true, timesheet: timesheets[timesheetId] };
     }
 
@@ -2757,7 +3103,7 @@ async getTarifario() {
             return { success: false, message: 'Timesheet no encontrado' };
         }
         delete timesheets[timesheetId];
-        localStorage.setItem('arvic_timesheets', JSON.stringify(timesheets));
+        this._persistTimesheetsSafe(timesheets);
         return { success: true };
     }
 
@@ -2865,6 +3211,23 @@ async getTarifario() {
             return await response.json();
         } catch (error) {
             console.error('Error en updateAccountInfo:', error);
+            return { success: false, message: error.message };
+        }
+    }
+
+    async getAdminUserPassword(userId) {
+        try {
+            const token = localStorage.getItem('arvic_token');
+            const response = await fetch(`${this.API_URL}/users/${encodeURIComponent(userId)}/admin-password`, {
+                method: 'GET',
+                cache: 'no-store',
+                headers: {
+                    'Authorization': token ? `Bearer ${token}` : ''
+                }
+            });
+            return await response.json();
+        } catch (error) {
+            console.error('Error en getAdminUserPassword:', error);
             return { success: false, message: error.message };
         }
     }
@@ -3095,7 +3458,7 @@ async getTarifario() {
      * Obtener URL para descarga de Excel de facturación
      */
     getBillingExcelUrl(periodId) {
-        const token = this.token || localStorage.getItem('token') || '';
+        const token = this.token || localStorage.getItem('arvic_token') || sessionStorage.getItem('arvic_token') || '';
         const query = token ? `?token=${encodeURIComponent(token)}` : '';
         return `${this.API_URL}/billing/periods/${periodId}/export-excel${query}`;
     }

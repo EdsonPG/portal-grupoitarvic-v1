@@ -1,6 +1,8 @@
 const express = require('express');
 const router = express.Router();
 const Notification = require('../models/Notification');
+const { notifyOperationalAdminsForCompanies } = require('../utils/notificationService');
+const { getCompanyIdsForConsultor } = require('../utils/roleScope');
 
 function isAdmin(req) {
   return req.user?.role === 'admin';
@@ -63,6 +65,27 @@ router.post('/', async (req, res) => {
 
     const notification = new Notification(notifData);
     await notification.save();
+
+    // Si un consultor envía notificación de timesheet/reporte al admin, replicarla también a los Administradores Operativos de sus empresas
+    if (!isAdmin(req) && notifData.userId === 'admin' && ['report_created', 'report_resubmitted'].includes(notifData.type)) {
+      (async () => {
+        try {
+          const companyIds = await getCompanyIdsForConsultor(req.user.userId);
+          if (companyIds.length > 0) {
+            await notifyOperationalAdminsForCompanies(companyIds, {
+              type: notifData.type,
+              title: notifData.title,
+              message: notifData.message,
+              icon: notifData.icon || null,
+              relatedId: notifData.relatedId || null,
+              actionUrl: notifData.actionUrl || 'timesheets-semanales'
+            });
+          }
+        } catch (opErr) {
+          console.warn('Advertencia replicando notificación a admin operativo:', opErr.message);
+        }
+      })();
+    }
 
     res.status(201).json({ 
       success: true, 

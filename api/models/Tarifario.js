@@ -84,9 +84,22 @@ const tarifarioSchema = new mongoose.Schema({
     required: false,
     default: null
   },
+  descripcion: {
+    type: String,
+    required: false,
+    default: ''
+  },
   isActive: {
     type: Boolean,
     default: true
+  },
+  needsRateReview: {
+    type: Boolean,
+    default: false
+  },
+  createdBy: {
+    type: String,
+    default: null
   },
   fechaCreacion: {
     type: Date,

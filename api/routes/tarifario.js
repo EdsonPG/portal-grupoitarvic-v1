@@ -1,6 +1,10 @@
 const express = require('express');
 const router = express.Router();
 const Tarifario = require('../models/Tarifario');
+const Assignment = require('../models/Assignment');
+const ProjectAssignment = require('../models/ProjectAssignment');
+const TaskAssignment = require('../models/TaskAssignment');
+const Notification = require('../models/Notification');
 
 function isAdmin(req) {
   return req.user?.role === 'admin';
@@ -146,25 +150,55 @@ router.put('/:id', async (req, res) => {
     updates.updatedAt = new Date();
     
     // ✅ Recalcular margen y porcentaje si se actualizan costos
+    let resolvedConsultor = tarifario.costoConsultor || 0;
+    let resolvedCliente = tarifario.costoCliente || 0;
     if (updates.costoConsultor !== undefined || updates.costoCliente !== undefined) {
-      const costoConsultor = updates.costoConsultor !== undefined 
+      resolvedConsultor = updates.costoConsultor !== undefined 
         ? Number(updates.costoConsultor) 
         : (tarifario.costoConsultor || 0);
       
-      const costoCliente = updates.costoCliente !== undefined 
+      resolvedCliente = updates.costoCliente !== undefined 
         ? Number(updates.costoCliente) 
         : (tarifario.costoCliente || 0);
       
-      updates.margen = costoCliente - costoConsultor;
-      updates.margenPorcentaje = costoCliente > 0 
-        ? Number(((updates.margen / costoCliente) * 100).toFixed(2))
+      updates.costoConsultor = resolvedConsultor;
+      updates.costoCliente = resolvedCliente;
+      updates.margen = resolvedCliente - resolvedConsultor;
+      updates.margenPorcentaje = resolvedCliente > 0 
+        ? Number(((updates.margen / resolvedCliente) * 100).toFixed(2))
         : 0;
+      updates.needsRateReview = resolvedCliente <= 0 && resolvedConsultor <= 0;
     }
     
     console.log('📝 Actualizando tarifario:', req.params.id, updates);
     
     Object.assign(tarifario, updates);
     await tarifario.save();
+
+    // Sincronizar tarifa y bandera needsRateReview de vuelta a la asignación correspondiente
+    if (updates.costoConsultor !== undefined || updates.costoCliente !== undefined) {
+      const rateSync = {
+        tarifaConsultor: resolvedConsultor,
+        tarifaCliente: resolvedCliente,
+        needsRateReview: Boolean(tarifario.needsRateReview)
+      };
+
+      if (tarifario.tipo === 'project') {
+        await ProjectAssignment.updateOne({ projectAssignmentId: tarifario.assignmentId }, { $set: rateSync });
+      } else if (tarifario.tipo === 'task') {
+        await TaskAssignment.updateOne({ taskAssignmentId: tarifario.assignmentId }, { $set: rateSync });
+      } else {
+        await Assignment.updateOne({ assignmentId: tarifario.assignmentId }, { $set: rateSync });
+      }
+
+      // Limpiar notificación de "Asignación Pendiente de Tarifa" si ya quedó tarifada
+      if (!tarifario.needsRateReview && tarifario.assignmentId) {
+        await Notification.deleteMany({
+          relatedId: tarifario.assignmentId,
+          title: /Pendiente de Tarifa/i
+        }).catch(() => {});
+      }
+    }
 
     console.log('✅ Tarifario actualizado');
 

@@ -13,8 +13,20 @@ window.AccountWorkspace = (function() {
     let isAdminView = false;
     let isReadOnlyMode = false;
     let isNewCompanyMode = false;
+    let isClientUserAccountMode = false;
+    let loadedAdminPassword = '';
+    let hasLoadedAdminPassword = false;
     let pendingCsfFile = null;
     let activeTab = 'datos';
+
+    function escapeAttr(val) {
+        return String(val ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
+    }
 
     // Catálogo de estados de México por prefijo de Código Postal (2 dígitos iniciales)
     const MEX_CP_PREFIX_STATES = {
@@ -169,6 +181,9 @@ window.AccountWorkspace = (function() {
         isAdminView = loggedUser.role === 'admin';
         isReadOnlyMode = !!options.isReadOnlyData;
         isNewCompanyMode = !!options.isNewCompany;
+        isClientUserAccountMode = false;
+        loadedAdminPassword = '';
+        hasLoadedAdminPassword = false;
 
         if (isNewCompanyMode) {
             currentEntityType = 'cliente';
@@ -180,16 +195,20 @@ window.AccountWorkspace = (function() {
             return;
         }
 
-        currentEntityType = options.entityType || (targetUserId && String(targetUserId).startsWith('EMP') ? 'cliente' : (loggedUser.role === 'cliente' ? 'cliente' : 'consultor'));
-        currentTargetUserId = (currentEntityType === 'cliente') 
-            ? (targetUserId || loggedUser.companyId || loggedUser.userId) 
+        const isCompanyEntity = options.entityType === 'cliente'
+            || (targetUserId && String(targetUserId).startsWith('EMP'))
+            || (!isAdminView && loggedUser.role === 'cliente');
+
+        currentEntityType = isCompanyEntity ? 'cliente' : 'consultor';
+        currentTargetUserId = isCompanyEntity
+            ? (targetUserId || loggedUser.companyId || loggedUser.userId)
             : (targetUserId || loggedUser.userId || loggedUser.id);
 
         activeTab = (initialTab === 'expediente' || initialTab === 'expedientes') ? 'expedientes' : 'datos';
 
         // Cargar datos del usuario o empresa
         try {
-            if (currentEntityType === 'cliente') {
+            if (isCompanyEntity) {
                 if (window.PortalDB && window.PortalDB.cache && window.PortalDB.cache.companies && window.PortalDB.cache.companies[currentTargetUserId]) {
                     currentTargetUser = window.PortalDB.cache.companies[currentTargetUserId];
                 } else if (window.PortalDB && typeof window.PortalDB.getCompany === 'function') {
@@ -198,17 +217,24 @@ window.AccountWorkspace = (function() {
                 } else {
                     currentTargetUser = { name: 'Empresa Cliente', companyId: currentTargetUserId };
                 }
-            } else if (isAdminView && targetUserId && targetUserId !== loggedUser.userId) {
-                const users = await window.PortalDB.getUsers();
-                currentTargetUser = users[currentTargetUserId] || Object.values(users).find(u => (u.id === currentTargetUserId || u.userId === currentTargetUserId));
+            } else if (isAdminView) {
+                const users = (window.PortalDB && typeof window.PortalDB.getUsers === 'function')
+                    ? (await window.PortalDB.getUsers() || {})
+                    : {};
+                currentTargetUser = users[currentTargetUserId]
+                    || Object.values(users).find(u => (u.id === currentTargetUserId || u.userId === currentTargetUserId))
+                    || (currentTargetUserId === loggedUser.userId ? loggedUser : null);
+
                 if (currentTargetUser && currentTargetUser.role === 'cliente') {
-                    currentEntityType = 'cliente';
-                    if (currentTargetUser.companyId && window.PortalDB && typeof window.PortalDB.getCompany === 'function') {
-                        const compRes = await window.PortalDB.getCompany(currentTargetUser.companyId);
-                        if (compRes?.data || compRes?.name) {
-                            const compData = compRes.data || compRes;
-                            currentTargetUser = { ...compData, ...currentTargetUser, name: compData.name || currentTargetUser.companyName || currentTargetUser.name };
-                        }
+                    isClientUserAccountMode = true;
+                }
+
+                // Consultar bóveda cifrada de contraseña (endpoint exclusivo de administrador)
+                if (currentTargetUserId && window.PortalDB && typeof window.PortalDB.getAdminUserPassword === 'function') {
+                    const passRes = await window.PortalDB.getAdminUserPassword(currentTargetUserId);
+                    if (passRes && passRes.success && passRes.data) {
+                        loadedAdminPassword = passRes.data.password || '';
+                        hasLoadedAdminPassword = Boolean(passRes.data.hasStoredPassword && loadedAdminPassword);
                     }
                 }
             } else {
@@ -219,8 +245,13 @@ window.AccountWorkspace = (function() {
             }
 
             // Obtener expediente digital desde MongoDB
-            if (currentTargetUserId) {
-                const expResult = await window.PortalDB.getExpediente(currentEntityType, currentTargetUserId);
+            const expedienteEntityType = isClientUserAccountMode ? 'cliente' : currentEntityType;
+            const expedienteEntityId = isClientUserAccountMode
+                ? (currentTargetUser?.companyId || null)
+                : currentTargetUserId;
+
+            if (expedienteEntityId) {
+                const expResult = await window.PortalDB.getExpediente(expedienteEntityType, expedienteEntityId);
                 if (expResult && (expResult.success || expResult.data)) {
                     currentTargetExpediente = expResult.data || expResult;
                 } else {
@@ -271,7 +302,7 @@ window.AccountWorkspace = (function() {
             activeTab = (options.forcedTab === 'expediente' || options.forcedTab === 'expedientes') ? 'expedientes' : 'datos';
         }
         const u = currentTargetUser || {};
-        const isClient = currentEntityType === 'cliente' || u.role === 'cliente' || isNewCompanyMode;
+        const isClient = (currentEntityType === 'cliente' || isNewCompanyMode) && !isClientUserAccountMode;
         
         // Estructurar expediente y extraer lista de documentos
         const expData = currentTargetExpediente?.data || currentTargetExpediente || {};
@@ -339,8 +370,12 @@ window.AccountWorkspace = (function() {
         } else if (isAdminView && targetUserId) {
             if (isClient) {
                 headerTitle = `<i class="fa-solid fa-building"></i> Expediente de la Empresa: ${u.name || u.companyName || u.razonSocial || 'Empresa Cliente'}`;
+            } else if (isClientUserAccountMode) {
+                headerTitle = `<i class="fa-solid fa-user-shield"></i> Usuario de Acceso Cliente: ${u.name || 'Sin nombre'}`;
             } else if (u.role === 'admin') {
-                headerTitle = `<i class="fa-solid fa-user-gear"></i> Ficha de Administrador: ${u.name || 'Sin nombre'}`;
+                headerTitle = `<i class="fa-solid fa-crown"></i> Ficha de Super Administrador: ${u.name || 'Sin nombre'}`;
+            } else if (u.role === 'admin_operativo') {
+                headerTitle = `<i class="fa-solid fa-user-shield"></i> Ficha de Project Manager: ${u.name || 'Sin nombre'}`;
             } else {
                 headerTitle = `<i class="fa-solid fa-user-tie"></i> Ficha de Consultor: ${u.name || 'Sin nombre'}`;
             }
@@ -358,15 +393,21 @@ window.AccountWorkspace = (function() {
             const rfcStr = u.rfc ? `&bull; RFC: <strong>${u.rfc}</strong>` : '';
             const emailStr = u.contactEmail ? `&bull; <i class="fa-solid fa-envelope"></i> ${u.contactEmail}` : (u.email ? `&bull; <i class="fa-solid fa-envelope"></i> ${u.email}` : '');
             subInfoHtml = `<span class="account-hub-type-badge client"><i class="fa-solid fa-building"></i> Cliente</span> &bull; ID: <strong>${cId}</strong> ${rfcStr} ${emailStr}`;
+        } else if (isClientUserAccountMode) {
+            const companyLabel = u.companyName ? `&bull; Empresa: <strong>${u.companyName}</strong>` : (u.companyId ? `&bull; Empresa: <strong>${u.companyId}</strong>` : '');
+            subInfoHtml = `<span class="account-hub-type-badge client"><i class="fa-solid fa-building-user"></i> Usuario Cliente</span> &bull; ID: <strong>${u.userId || u.id || '—'}</strong> ${companyLabel} &bull; <i class="fa-solid fa-envelope"></i> ${u.email || ''}`;
         } else if (u.role === 'admin') {
-            subInfoHtml = `<span class="account-hub-type-badge admin"><i class="fa-solid fa-user-gear"></i> Administrador</span> &bull; ID: <strong>${u.userId || u.id || '—'}</strong> &bull; <i class="fa-solid fa-envelope"></i> ${u.email || ''}`;
+            subInfoHtml = `<span class="account-hub-type-badge admin"><i class="fa-solid fa-crown"></i> Super Administrador</span> &bull; ID: <strong>${u.userId || u.id || '—'}</strong> &bull; <i class="fa-solid fa-envelope"></i> ${u.email || ''}`;
+        } else if (u.role === 'admin_operativo') {
+            const compCount = Array.isArray(u.assignedCompanies) ? u.assignedCompanies.length : 0;
+            subInfoHtml = `<span class="account-hub-type-badge" style="background:#eef2ff; color:#4338ca; border:1px solid #c7d2fe;"><i class="fa-solid fa-user-shield"></i> Project Manager</span> &bull; ID: <strong>${u.userId || u.id || '—'}</strong> &bull; <strong>${compCount} empresa(s)</strong> &bull; <i class="fa-solid fa-envelope"></i> ${u.email || ''}`;
         } else {
             subInfoHtml = `<span class="account-hub-type-badge consultor"><i class="fa-solid fa-user-tie"></i> Consultor</span> &bull; ID: <strong>${u.userId || u.id || '—'}</strong> &bull; <i class="fa-solid fa-envelope"></i> ${u.email || ''}`;
         }
 
         let backButtonHtml = '';
         if (isAdminView) {
-            if (isClient || isNewCompanyMode) {
+            if (isClient || isNewCompanyMode || isClientUserAccountMode) {
                 backButtonHtml = `
                     <button class="btn btn-secondary" style="padding: 6px 14px; font-size: 0.84rem; background:rgba(255,255,255,0.15); color:white; border:1px solid rgba(255,255,255,0.3);" onclick="showSection('empresas')">
                         <i class="fa-solid fa-arrow-left"></i> Volver a Empresas
@@ -656,8 +697,8 @@ window.AccountWorkspace = (function() {
                                         ${isAdminView ? 'Contraseña del Usuario (Visualizar / Modificar)' : 'Actualizar Contraseña'}
                                     </label>
                                     <div class="password-manage-box">
-                                        <input type="password" id="acc_password" value="${isAdminView ? (u.password || '') : ''}" placeholder="${isAdminView ? 'Contraseña del usuario' : 'Escriba nueva contraseña solo si desea cambiarla'}" ${isReadOnlyMode ? 'readonly' : ''}>
-                                        <button type="button" class="password-toggle-btn" onclick="window.AccountWorkspace.togglePasswordVisibility('acc_password', this)" title="Ver / Ocultar">
+                                        <input type="password" id="acc_password" autocomplete="new-password" value="${isAdminView ? escapeAttr(loadedAdminPassword) : ''}" placeholder="${isAdminView ? (hasLoadedAdminPassword ? 'Contraseña del usuario' : 'Escribe o genera una nueva contraseña') : 'Escriba nueva contraseña solo si desea cambiarla'}" ${isReadOnlyMode ? 'readonly' : ''}>
+                                        <button type="button" id="acc_password_toggle_btn" class="password-toggle-btn" onclick="window.AccountWorkspace.togglePasswordVisibility('acc_password', this)" title="Mostrar contraseña" aria-label="Mostrar u ocultar contraseña">
                                             <i class="fa-solid fa-eye"></i>
                                         </button>
                                         ${isAdminView && !isReadOnlyMode ? `
@@ -666,9 +707,43 @@ window.AccountWorkspace = (function() {
                                             </button>
                                         ` : ''}
                                     </div>
+                                    ${isAdminView ? (hasLoadedAdminPassword ? `
+                                        <small id="acc_password_vault_hint" style="display:block; margin-top:6px; color:#64748b; font-size:0.78rem;">
+                                            <i class="fa-solid fa-shield-halved" style="color:#0284c7;"></i> Contraseña sincronizada. Usa el botón del ojo para verla u ocultarla, o escribe/genera una nueva y guarda cambios.
+                                        </small>
+                                    ` : `
+                                        <small id="acc_password_vault_hint" style="display:block; margin-top:6px; color:#b45309; font-size:0.78rem;">
+                                            <i class="fa-solid fa-circle-info"></i> Contraseña anterior en formato legado (no reversible). Se sincronizará automáticamente al próximo inicio de sesión del usuario o si estableces/generas una nueva contraseña y guardas cambios.
+                                        </small>
+                                    `) : ''}
                                 </div>
                             </div>
                         </div>
+
+                        ${isAdminView && u.role === 'admin_operativo' ? `
+                        <!-- 1.2b Cartera de Empresas Asignadas (Project Manager) -->
+                        <div class="account-section-card" id="acc_op_companies_card">
+                            <div class="account-section-card-title">
+                                <span><i class="fa-solid fa-building-shield" style="color:#4f46e5;"></i> Empresas Asignadas (Project Manager)</span>
+                                <span style="font-size:0.75rem; color:#64748b; font-weight:normal;">Sin acceso a tarifas ni facturación</span>
+                            </div>
+                            <p style="margin:0 0 12px 0; font-size:0.82rem; color:#475569;">
+                                Selecciona las empresas cuyos soportes, proyectos, asignaciones, timesheets y permisos gestionará este Project Manager. Sus validaciones pasarán al Super Administrador para aprobación final.
+                            </p>
+                            <div id="acc_assigned_companies_list" style="display:grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap:8px; max-height:220px; overflow-y:auto; padding:10px; border:1px solid #e2e8f0; border-radius:10px; background:#f8fafc;">
+                                ${(window.PortalDB?.cache?.companies ? Object.values(window.PortalDB.cache.companies) : []).map(c => {
+                                    const cid = c.companyId || c.id;
+                                    const checked = Array.isArray(u.assignedCompanies) && u.assignedCompanies.includes(cid);
+                                    return `
+                                        <label style="display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:8px; background:white; border:1px solid ${checked ? '#a5b4fc' : '#e2e8f0'}; cursor:pointer; font-size:0.84rem; margin:0;">
+                                            <input type="checkbox" class="acc-op-company-cb" value="${escapeAttr(cid)}" ${checked ? 'checked' : ''} ${isReadOnlyMode ? 'disabled' : ''}>
+                                            <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeAttr(c.name || cid)}">${escapeAttr(c.name || cid)} <small style="color:#64748b;">(${escapeAttr(cid)})</small></span>
+                                        </label>
+                                    `;
+                                }).join('') || '<span style="color:#64748b; font-size:0.84rem;">No hay empresas registradas.</span>'}
+                            </div>
+                        </div>
+                        ` : ''}
 
                         <!-- 1.3 Datos Fiscales SAT con Autolectura CSF -->
                         <div class="account-section-card">
@@ -1383,15 +1458,58 @@ window.AccountWorkspace = (function() {
             bankName: document.getElementById('acc_bank')?.value?.trim()
         };
 
-        const passVal = document.getElementById('acc_password')?.value?.trim();
-        if (passVal) {
+        const emailInput = document.getElementById('acc_email');
+        if (isAdminView && emailInput && emailInput.value.trim()) {
+            payload.email = emailInput.value.trim();
+        }
+
+        const opCompaniesCard = document.getElementById('acc_op_companies_card');
+        if (isAdminView && opCompaniesCard) {
+            const selectedCompanies = Array.from(opCompaniesCard.querySelectorAll('.acc-op-company-cb:checked')).map(cb => cb.value);
+            if (selectedCompanies.length === 0) {
+                if (!isSilent) window.NotificationUtils?.error?.('Debes asignar al menos una empresa al Administrador Operativo.');
+                return;
+            }
+            payload.assignedCompanies = selectedCompanies;
+        }
+
+        const passInput = document.getElementById('acc_password');
+        const passVal = passInput ? passInput.value.trim() : '';
+        const shouldUpdatePassword = isAdminView
+            ? (Boolean(passVal) && passVal !== loadedAdminPassword)
+            : Boolean(passVal);
+
+        if (shouldUpdatePassword) {
+            if (passVal.length < 6) {
+                if (!isSilent) window.NotificationUtils?.error?.('La contraseña debe tener al menos 6 caracteres.');
+                passInput?.focus();
+                return;
+            }
             payload.password = passVal;
         }
 
         try {
             const result = await window.PortalDB.updateAccountInfo(currentTargetUserId, payload);
             if (result.success) {
-                if (!isSilent) window.NotificationUtils?.success?.('Datos guardados exitosamente');
+                if (shouldUpdatePassword) {
+                    if (isAdminView) {
+                        loadedAdminPassword = passVal;
+                        hasLoadedAdminPassword = true;
+                        const hintEl = document.getElementById('acc_password_vault_hint');
+                        if (hintEl) {
+                            hintEl.style.color = '#64748b';
+                            hintEl.innerHTML = '<i class="fa-solid fa-shield-halved" style="color:#0284c7;"></i> Contraseña actualizada y sincronizada. Usa el botón del ojo para verla u ocultarla.';
+                        }
+                    } else if (passInput) {
+                        passInput.value = '';
+                        passInput.type = 'password';
+                        const toggleBtn = document.getElementById('acc_password_toggle_btn');
+                        if (toggleBtn) toggleBtn.innerHTML = '<i class="fa-solid fa-eye"></i>';
+                    }
+                }
+                if (!isSilent) {
+                    window.NotificationUtils?.success?.(shouldUpdatePassword ? 'Datos y contraseña actualizados exitosamente' : 'Datos guardados exitosamente');
+                }
                 if (isAdminView && typeof loadAllData === 'function') {
                     loadAllData();
                 }
@@ -1406,25 +1524,46 @@ window.AccountWorkspace = (function() {
     function togglePasswordVisibility(inputId, btn) {
         const input = document.getElementById(inputId);
         if (!input) return;
+        const targetBtn = btn || document.getElementById(`${inputId}_toggle_btn`);
         const isPassword = input.type === 'password';
         input.type = isPassword ? 'text' : 'password';
-        if (btn) {
-            btn.innerHTML = isPassword ? '<i class="fa-solid fa-eye-slash"></i>' : '<i class="fa-solid fa-eye"></i>';
+        if (targetBtn) {
+            targetBtn.innerHTML = isPassword ? '<i class="fa-solid fa-eye-slash"></i>' : '<i class="fa-solid fa-eye"></i>';
+            targetBtn.title = isPassword ? 'Ocultar contraseña' : 'Mostrar contraseña';
         }
     }
 
     function generateNewPassword(inputId) {
-        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%&*';
-        let pass = '';
-        for (let i = 0; i < 10; i++) {
-            pass += chars.charAt(Math.floor(Math.random() * chars.length));
+        const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+        const lower = 'abcdefghijkmnpqrstuvwxyz';
+        const digits = '23456789';
+        const symbols = '!@#$%&*';
+        const all = upper + lower + digits + symbols;
+        const chars = [
+            upper.charAt(Math.floor(Math.random() * upper.length)),
+            lower.charAt(Math.floor(Math.random() * lower.length)),
+            digits.charAt(Math.floor(Math.random() * digits.length)),
+            symbols.charAt(Math.floor(Math.random() * symbols.length))
+        ];
+        while (chars.length < 12) {
+            chars.push(all.charAt(Math.floor(Math.random() * all.length)));
         }
+        for (let i = chars.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [chars[i], chars[j]] = [chars[j], chars[i]];
+        }
+        const pass = chars.join('');
         const input = document.getElementById(inputId);
         if (input) {
             input.value = pass;
             input.type = 'text';
             input.classList.add('autofilled');
-            window.NotificationUtils?.info?.('Contraseña generada: ' + pass, 4000);
+            const toggleBtn = document.getElementById(`${inputId}_toggle_btn`);
+            if (toggleBtn) {
+                toggleBtn.innerHTML = '<i class="fa-solid fa-eye-slash"></i>';
+                toggleBtn.title = 'Ocultar contraseña';
+            }
+            window.NotificationUtils?.info?.('Nueva contraseña generada. Haz clic en "Guardar Cambios" para aplicarla.', 4500);
         }
     }
 

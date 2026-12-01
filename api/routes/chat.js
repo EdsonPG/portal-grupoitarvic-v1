@@ -458,12 +458,16 @@ router.post('/send', authenticateToken, async (req, res) => {
     if (!receiverClients || receiverClients.size === 0) {
       try {
         const Notification = require('../models/Notification');
+        const senderDoc = await User.findOne({ userId: req.user.userId }, 'name').lean().catch(() => null);
+        const senderLabel = senderDoc?.name ? `${senderDoc.name} (${req.user.userId})` : req.user.userId;
         const notif = new Notification({
           notificationId: `CHAT-${Date.now()}-${Math.floor(Math.random()*1000)}`,
           userId: receiverId,
           type: 'system',
           title: 'Mensaje de Chat Nuevo',
-          message: `Tienes un nuevo mensaje de ${req.user.userId}`,
+          message: `Tienes un nuevo mensaje de ${senderLabel}`,
+          relatedId: `chat_${req.user.userId}`,
+          actionUrl: 'chat',
           icon: 'fa-solid fa-comments'
         });
         await notif.save();
@@ -512,8 +516,60 @@ router.delete('/message/:messageId', authenticateToken, async (req, res) => {
 });
 
 // ==========================================
+// Helper Multi-Admin: Escalar soporte técnico al chat y notificaciones de TODOS los admins activos
+// ==========================================
+async function escalateToAdminsChat(senderId, senderName, summaryText) {
+  const activeAdmins = await User.find({
+    role: 'admin',
+    isActive: { $ne: false },
+    userId: { $ne: senderId }
+  }).select('userId').lean();
+
+  const adminIds = activeAdmins.length > 0
+    ? activeAdmins.map(a => a.userId)
+    : ['admin'];
+
+  const text = `🤖 [SOPORTE AUTOMÁTICO]: ${senderName} (${senderId}) solicita ayuda técnica por medio del Asistente Virtual. Detalle: "${summaryText}"`;
+  let firstMsgObj = null;
+
+  for (const adminId of adminIds) {
+    const autoMessage = new ChatMessage({
+      senderId,
+      receiverId: adminId,
+      message: text,
+      timestamp: new Date()
+    });
+    await autoMessage.save();
+    const obj = autoMessage.toObject();
+    if (!firstMsgObj) firstMsgObj = obj;
+    notifyUserOfEvent(adminId, 'new_message', obj);
+  }
+
+  if (firstMsgObj) {
+    notifyUserOfEvent(senderId, 'new_message', firstMsgObj);
+  }
+
+  // Notificar también en la campana a todos los administradores activos
+  try {
+    const { notifyAdmins } = require('../utils/notificationService');
+    await notifyAdmins({
+      type: 'system',
+      title: 'Solicitud de Soporte Técnico (Asistente IA)',
+      message: `${senderName} (${senderId}) escaló un problema técnico: "${String(summaryText).slice(0, 140)}"`,
+      relatedId: `chat_${senderId}`,
+      actionUrl: 'chat',
+      icon: 'fa-solid fa-headset'
+    });
+  } catch (nErr) {
+    console.warn('Advertencia notificando escalación a admins:', nErr.message);
+  }
+
+  return adminIds;
+}
+
+// ==========================================
 // POST /api/chat/support-email
-// Enviar email de soporte (escalación del chatbot)
+// Enviar email de soporte (escalación del chatbot) + alerta multi-admin en chat
 // ==========================================
 const { sendSupportEmail } = require('../utils/mailer');
 
@@ -525,14 +581,39 @@ router.post('/support-email', authenticateToken, async (req, res) => {
       return res.status(400).json({ success: false, message: 'El mensaje es requerido' });
     }
 
-    const { userId, name, email } = req.user;
+    const { userId, role, name, email } = req.user;
     const userName = name || userId;
     const userEmail = email || 'Sin correo registrado';
-    await sendSupportEmail(userName, userEmail, message);
+
+    let emailSent = false;
+    let emailError = null;
+    try {
+      await sendSupportEmail(userName, userEmail, message);
+      emailSent = true;
+    } catch (mailErr) {
+      emailError = mailErr.message;
+      console.error('Error enviando email de soporte:', mailErr);
+    }
+
+    let notifiedAdmins = [];
+    if (role !== 'admin') {
+      try {
+        notifiedAdmins = await escalateToAdminsChat(userId, userName, message);
+      } catch (chatErr) {
+        console.error('Error escalando soporte al chat multi-admin:', chatErr);
+      }
+    }
 
     res.json({
-      success: true,
-      message: 'Correo de soporte enviado exitosamente'
+      success: emailSent || notifiedAdmins.length > 0,
+      emailSent,
+      chatEscalated: notifiedAdmins.length > 0,
+      notifiedAdminsCount: notifiedAdmins.length,
+      message: emailSent
+        ? 'Correo de soporte y alerta de chat enviados exitosamente'
+        : (notifiedAdmins.length > 0
+            ? 'Alerta enviada al chat de Administración (correo de respaldo no disponible)'
+            : (emailError || 'No se pudo enviar la solicitud de soporte'))
     });
   } catch (error) {
     console.error('Error enviando email de soporte:', error);
@@ -573,19 +654,20 @@ Estás interactuando con un usuario con el rol de "${role}".
     if (role === 'admin') {
       systemPrompt += `Como ADMINISTRADOR, guíalo en:
 - Creación de usuarios (consultores y otros administradores) en la pestaña Usuarios.
-- Registro de empresas cliente y creación de proyectos o módulos.
+- Registro de empresas cliente y creación de proyectos, soportes o módulos.
 - Asignación de consultores a proyectos y soportes en la pestaña Asignaciones, estableciendo tarifas y costos para llevar el control de márgenes.
-- Revisión, aprobación o rechazo de los Timesheets semanales que envían los consultores.
-- Visualización de estadísticas del portal y márgenes de ganancia.
-- Exportación de reportes de actividades a formatos PDF o Excel.
+- Revisión, aprobación, rechazo o reapertura (permiso de corrección) de los Timesheets semanales y sus evidencias.
+- Gestión de permisos de fin de semana, prórrogas de envío tardío, monitoreo de consultores pendientes y revisión de horas extras fuera de bolsa.
+- Visualización de estadísticas del portal, márgenes de ganancia y exportación de reportes a PDF o Excel.
 `;
     } else {
       systemPrompt += `Como CONSULTOR, guíalo en:
-- Registro de horas: se capturan en formato decimal. Por ejemplo: 8 horas es 8.0, 8 horas y media es 8.5, 2 horas y cuarto es 2.25. El mínimo es 0.5.
-- Captura Semanal (Timesheet): debe rellenar las horas de lunes a domingo en sus proyectos/soportes asignados y hacer clic en "Enviar Semana".
-- Verificación de asignaciones: si no ve ningún proyecto, dile que su administrador debe asignarlo desde el panel.
-- Reportes rechazados: si tiene reportes rechazados, debe ver el motivo en la sección inferior, corregirlos y enviar un nuevo ticket.
-- Perfil: cambiar su contraseña, correo o foto de perfil en el menú de cuenta arriba a la derecha.
+- Qué es el Portal ARVIC: plataforma oficial de Grupo IT ARVIC para registrar horas semanales (Timesheet), adjuntar evidencias, consultar historial y revisar contratos/convenios asignados.
+- Registro de horas: se capturan en formato decimal (ej: 8.0, 8.5, 2.25; máximo 24 horas por día). Las celdas en blanco se toman como 0 horas (no requieren detalle ni evidencia), pero cualquier día con horas > 0 requiere obligatoriamente descripción y al menos 1 captura de evidencia.
+- Captura Semanal (Timesheet): lunes a jueves se guarda como borrador; la ventana de envío semanal es viernes y sábado (hora de México). Sábado y domingo están bloqueados salvo autorización previa del administrador (se puede solicitar desde el banner superior del Timesheet).
+- Horas adicionales: si ya enviaste la semana y se te asigna una nueva fila o te autorizan fin de semana, puedes agregar las horas nuevas y usar "Enviar Horas Adicionales" sin modificar lo ya enviado.
+- Historial y correcciones: los timesheets aprobados son de solo lectura; si necesitas corregir uno, abre el detalle en Historial y usa "Solicitar permiso de corrección".
+- Perfil: cambiar contraseña, correo o foto de perfil en el menú de cuenta arriba a la derecha.
 `;
     }
 
@@ -599,56 +681,102 @@ Ejemplo de respuesta si pide soporte humano:
 [ESCALAR]: Error al visualizar asignaciones en el panel principal."
 `;
 
-    // 2. Formatear el historial para Gemini
+    // 2. Formatear el historial para Gemini (evitar duplicar el mensaje actual)
     const contents = [];
-    
-    // Añadir historial previo si existe
     if (Array.isArray(chatHistory)) {
-      chatHistory.forEach(h => {
-        contents.push({
-          role: h.role === 'user' ? 'user' : 'model',
-          parts: [{ text: h.text }]
-        });
-      });
-    }
-    
-    // Añadir mensaje actual
-    contents.push({
-      role: 'user',
-      parts: [{ text: message }]
-    });
-
-    // 3. Consultar API de Gemini (Usa el alias gemini-flash-latest que apunta al modelo Flash más reciente)
-    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=${process.env.GEMINI_API_KEY}`;
-    
-    const response = await fetch(geminiUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents,
-        systemInstruction: {
-          parts: [{ text: systemPrompt }]
-        },
-        generationConfig: {
-          temperature: 0.3,
-          maxOutputTokens: 800
+      const cleanedHistory = chatHistory.filter(h => h && typeof h.text === 'string' && h.text.trim());
+      // Si el último elemento del historial coincide con el mensaje actual del usuario, omitirlo para no enviar dos turnos 'user' seguidos
+      if (
+        cleanedHistory.length > 0 &&
+        cleanedHistory[cleanedHistory.length - 1].role === 'user' &&
+        cleanedHistory[cleanedHistory.length - 1].text.trim() === String(message).trim()
+      ) {
+        cleanedHistory.pop();
+      }
+      cleanedHistory.slice(-6).forEach(h => {
+        const mappedRole = h.role === 'user' ? 'user' : 'model';
+        if (contents.length > 0 && contents[contents.length - 1].role === mappedRole) {
+          contents[contents.length - 1].parts[0].text += '\n' + h.text.trim();
+        } else {
+          contents.push({
+            role: mappedRole,
+            parts: [{ text: h.text.trim() }]
+          });
         }
-      })
-    });
-
-    if (!response.ok) {
-      const errorText = await response.text();
-      console.error('❌ Error de Gemini API:', response.status, errorText);
-      
-      // Si hay error de cuota o rate-limit, activar fallback local
-      return res.status(response.status === 429 ? 429 : 500).json({ 
-        success: false, 
-        fallback: true,
-        message: 'Error en la respuesta del proveedor de IA' 
       });
     }
 
-    const result = await response.json();
+    // Añadir mensaje actual
+    if (contents.length > 0 && contents[contents.length - 1].role === 'user') {
+      contents[contents.length - 1].parts[0].text += '\n' + String(message).trim();
+    } else {
+      contents.push({
+        role: 'user',
+        parts: [{ text: String(message).trim() }]
+      });
+    }
+
+    // 3. Consultar API de Gemini con cadena rápida de respaldo y timeout estricto
+    const candidateModels = [
+      process.env.GEMINI_SUPPORT_MODEL,
+      'gemini-flash-lite-latest',
+      'gemini-3.5-flash-lite',
+      'gemini-flash-latest'
+    ].filter((m, idx, arr) => Boolean(m) && arr.indexOf(m) === idx);
+
+    let result = null;
+    let lastStatus = 503;
+
+    for (const modelName of candidateModels) {
+      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${process.env.GEMINI_API_KEY}`;
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 8000);
+
+      try {
+        const response = await fetch(geminiUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            contents,
+            systemInstruction: {
+              parts: [{ text: systemPrompt }]
+            },
+            generationConfig: {
+              temperature: 0.3,
+              maxOutputTokens: 700
+            }
+          })
+        });
+        clearTimeout(timeoutId);
+
+        if (response.ok) {
+          const parsed = await response.json();
+          const candidateText = parsed.candidates?.[0]?.content?.parts?.[0]?.text || '';
+          if (candidateText.trim()) {
+            result = parsed;
+            break;
+          }
+          console.warn(`⚠️ Modelo Gemini (${modelName}) devolvió respuesta vacía. Probando respaldo...`);
+        } else {
+          lastStatus = response.status;
+          const errorText = await response.text();
+          console.warn(`⚠️ Gemini API (${modelName}) respondió ${response.status}: ${errorText.slice(0, 200)}`);
+        }
+      } catch (fetchErr) {
+        clearTimeout(timeoutId);
+        console.warn(`⚠️ Gemini API (${modelName}) falló o excedió timeout:`, fetchErr.name, fetchErr.message);
+      }
+    }
+
+    if (!result) {
+      return res.status(lastStatus === 429 ? 429 : 503).json({
+        success: false,
+        fallback: true,
+        message: 'Proveedor de IA temporalmente saturado; usando asistente local'
+      });
+    }
+
     let replyText = result.candidates?.[0]?.content?.parts?.[0]?.text || '';
 
     // 4. Analizar si la IA solicitó escalación
@@ -674,29 +802,14 @@ Ejemplo de respuesta si pide soporte humano:
         console.error('❌ Error enviando correo de escalación:', mailErr);
       }
 
-      // B. Enviar mensaje de chat en tiempo real al Administrador
+      // B. Enviar mensaje de chat en tiempo real a todos los Administradores activos (soporte Multi-Admin)
       try {
-        // Enviar solo si el usuario no es el mismo administrador
         if (role !== 'admin') {
-          const ChatMessage = require('../models/ChatMessage');
-          
-          const autoMessage = new ChatMessage({
-            senderId: userId,
-            receiverId: 'admin',
-            message: `🤖 [SOPORTE AUTOMÁTICO]: El consultor ${userName} solicita ayuda técnica por medio del Asistente Virtual. Detalle: "${escalationSummary}"`,
-            timestamp: new Date()
-          });
-          
-          await autoMessage.save();
-          
-          // Notificar vía SSE a ambos usuarios en tiempo real
-          notifyUserOfEvent('admin', 'new_message', autoMessage.toObject());
-          notifyUserOfEvent(userId, 'new_message', autoMessage.toObject());
-          
-          console.log('✅ Alerta de chat enviada al Administrador.');
+          const notifiedAdmins = await escalateToAdminsChat(userId, userName, escalationSummary);
+          console.log(`✅ Alerta de chat enviada a ${notifiedAdmins.length} administrador(es):`, notifiedAdmins);
         }
       } catch (chatErr) {
-        console.error('❌ Error enviando alerta de chat:', chatErr);
+        console.error('❌ Error enviando alerta de chat multi-admin:', chatErr);
       }
     }
 

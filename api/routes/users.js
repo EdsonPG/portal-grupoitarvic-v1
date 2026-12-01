@@ -34,46 +34,32 @@ function validatePasswordLength(password) {
 
 const crypto = require('crypto');
 const { sendAccountActivationEmail } = require('../utils/mailer');
+const { decryptPassword } = require('../utils/passwordVault');
+const { isOperationalAdmin, getAssignedCompanyIds, getConsultorIdsForCompanies } = require('../utils/roleScope');
+const { getBaseUrl } = require('../utils/baseUrl');
 
 function hashToken(token) {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
 
-function getBaseUrl(req) {
-  const host = req.headers['x-forwarded-host'] || req.headers['host'] || 'localhost:3000';
-  const protocol = req.headers['x-forwarded-proto'] || req.protocol || 'http';
-  const referer = req.headers['referer'];
-  const origin = req.headers['origin'];
-
-  if (origin && !origin.includes('undefined') && !origin.includes('null')) {
-    return origin.replace(/\/$/, '');
-  }
-
-  if (referer) {
-    try {
-      const u = new URL(referer);
-      return `${u.protocol}//${u.host}`;
-    } catch (e) {}
-  }
-
-  if (host) {
-    const proto = (host.includes('localhost') || host.includes('127.0.0.1')) ? 'http' : protocol;
-    return `${proto}://${host}`;
-  }
-
-  if (process.env.APP_URL) {
-    return process.env.APP_URL.replace(/\/$/, '');
-  }
-
-  return 'http://localhost:3000';
-}
-
 // GET todos los usuarios
 router.get('/', async (req, res) => {
   try {
-    const users = isAdmin(req)
-      ? await User.find().select('-password')
-      : await User.find({ isActive: true }).select('userId name role isActive isActivated profilePhoto chatStatus companyId companyName');
+    let users;
+    if (isAdmin(req)) {
+      users = await User.find().select('-password');
+    } else if (isOperationalAdmin(req)) {
+      users = await User.find({
+        isActive: { $ne: false },
+        $or: [
+          { userId: req.user.userId },
+          { role: 'consultor' },
+          { role: 'admin' }
+        ]
+      }).select('userId name role isActive isActivated profilePhoto chatStatus assignedCompanies');
+    } else {
+      users = await User.find({ isActive: true }).select('userId name role isActive isActivated profilePhoto chatStatus companyId companyName');
+    }
 
     res.json({ success: true, data: users });
   } catch (error) {
@@ -102,6 +88,46 @@ router.get('/passwords', async (req, res) => {
     success: false,
     message: 'Endpoint deshabilitado por seguridad'
   });
+});
+
+// GET contraseña descifrada en bóveda (exclusivo para Administrador autenticado)
+router.get('/:id/admin-password', async (req, res) => {
+  if (!isAdmin(req)) {
+    return res.status(403).json({
+      success: false,
+      message: 'Acceso denegado: Se requiere rol de administrador'
+    });
+  }
+
+  try {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    const mongoose = require('mongoose');
+    const query = {
+      $or: [
+        { userId: req.params.id },
+        ...(mongoose.isValidObjectId(req.params.id) ? [{ _id: req.params.id }] : [])
+      ]
+    };
+
+    const user = await User.findOne(query).select('+passwordVault userId isActivated');
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'Usuario no encontrado' });
+    }
+
+    const decrypted = user.passwordVault ? decryptPassword(user.passwordVault) : null;
+    res.json({
+      success: true,
+      data: {
+        userId: user.userId,
+        hasStoredPassword: Boolean(decrypted),
+        password: decrypted || null,
+        isActivated: user.isActivated !== false
+      }
+    });
+  } catch (error) {
+    console.error('❌ Error obteniendo contraseña de bóveda:', error);
+    res.status(500).json({ success: false, message: 'Error al consultar la credencial del usuario' });
+  }
 });
 
 // GET individual SIN password
@@ -140,6 +166,21 @@ router.post('/', async (req, res) => {
       return res.status(400).json({ success: false, message: 'El correo electrónico es requerido' });
     }
     userData.email = userData.email.trim().toLowerCase();
+
+    if (userData.role === 'admin_operativo') {
+      const companiesList = Array.isArray(userData.assignedCompanies)
+        ? [...new Set(userData.assignedCompanies.map(id => String(id || '').trim()).filter(Boolean))]
+        : [];
+      if (companiesList.length === 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'Debes asignar al menos una empresa al Administrador Operativo'
+        });
+      }
+      userData.assignedCompanies = companiesList;
+    } else if (userData.assignedCompanies !== undefined) {
+      userData.assignedCompanies = [];
+    }
 
     // Auto-generar userId con formato estándar del portal: USR + 4 dígitos (ej. USR7079)
     if (!userData.userId || !userData.userId.startsWith('USR')) {
@@ -200,6 +241,7 @@ router.post('/', async (req, res) => {
 
         const userResponse = existingUser.toObject();
         delete userResponse.password;
+        delete userResponse.passwordVault;
         delete userResponse.activationToken;
 
         return res.status(200).json({
@@ -260,6 +302,7 @@ router.post('/', async (req, res) => {
 
     const userResponse = user.toObject();
     delete userResponse.password;
+    delete userResponse.passwordVault;
     delete userResponse.activationToken;
 
     res.status(201).json({ 
@@ -323,6 +366,7 @@ router.put('/:id/account-info', async (req, res) => {
   try {
     const {
       name,
+      email,
       phone,
       address,
       calle,
@@ -346,7 +390,8 @@ router.put('/:id/account-info', async (req, res) => {
       estadoFiscal,
       clabe,
       bankName,
-      password
+      password,
+      assignedCompanies
     } = req.body;
 
     const user = await User.findOne({ userId: req.params.id });
@@ -355,6 +400,16 @@ router.put('/:id/account-info', async (req, res) => {
     }
 
     if (name) user.name = name.trim();
+    if (isAdmin(req) && email && String(email).trim()) {
+      const normalizedEmail = String(email).trim().toLowerCase();
+      if (normalizedEmail !== user.email) {
+        const duplicateEmail = await User.findOne({ email: normalizedEmail, userId: { $ne: user.userId } });
+        if (duplicateEmail) {
+          return res.status(400).json({ success: false, message: 'El correo electrónico ya está registrado en otra cuenta' });
+        }
+        user.email = normalizedEmail;
+      }
+    }
     if (phone !== undefined) user.phone = phone ? phone.trim() : null;
     if (address !== undefined) user.address = address ? address.trim() : null;
     
@@ -385,9 +440,32 @@ router.put('/:id/account-info', async (req, res) => {
     if (clabe !== undefined) user.clabe = clabe ? clabe.trim() : null;
     if (bankName !== undefined) user.bankName = bankName ? bankName.trim() : null;
 
+    // Empresas asignadas (solo Super Admin puede modificarlas para Administradores Operativos)
+    if (isAdmin(req) && assignedCompanies !== undefined) {
+      const normalizedCompanies = Array.isArray(assignedCompanies)
+        ? [...new Set(assignedCompanies.map(id => String(id || '').trim()).filter(Boolean))]
+        : [];
+      if (user.role === 'admin_operativo' && normalizedCompanies.length === 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'El Administrador Operativo debe tener al menos una empresa asignada'
+        });
+      }
+      user.assignedCompanies = user.role === 'admin_operativo' ? normalizedCompanies : [];
+    }
+
     // Contraseña (si admin la modifica directamente o usuario la envía)
-    if (password && password.trim()) {
-      user.password = password.trim();
+    if (password && String(password).trim()) {
+      const trimmedPassword = String(password).trim();
+      if (trimmedPassword.length < 6) {
+        return res.status(400).json({ success: false, message: 'La contraseña debe tener al menos 6 caracteres' });
+      }
+      user.password = trimmedPassword;
+      if (isAdmin(req) && user.isActivated === false) {
+        user.isActivated = true;
+        user.activationToken = null;
+        user.activationExpires = null;
+      }
     }
 
     user.updatedAt = new Date();
@@ -395,6 +473,7 @@ router.put('/:id/account-info', async (req, res) => {
 
     const userResponse = user.toObject();
     delete userResponse.password;
+    delete userResponse.passwordVault;
     delete userResponse.activationToken;
     delete userResponse.resetPasswordToken;
 
@@ -417,17 +496,18 @@ router.put('/:id', async (req, res) => {
   }
 
   // Si no es admin, no permitir escalar privilegios o cambiar estado activo
-  if (!isAdmin(req)) {
-    if (req.body.password) {
-      return res.status(400).json({
-        success: false,
-        message: 'Usa el flujo de cambio de contraseña para actualizar tu contraseña'
-      });
+    if (!isAdmin(req)) {
+      if (req.body.password) {
+        return res.status(400).json({
+          success: false,
+          message: 'Usa el flujo de cambio de contraseña para actualizar tu contraseña'
+        });
+      }
+      delete req.body.role;
+      delete req.body.isActive;
+      delete req.body.password;
+      delete req.body.assignedCompanies;
     }
-    delete req.body.role;
-    delete req.body.isActive;
-    delete req.body.password;
-  }
 
   try {
     const updates = req.body;
@@ -469,12 +549,18 @@ router.put('/:id', async (req, res) => {
       if (updates.email) user.email = updates.email;
       if (updates.role) user.role = updates.role;
       if (updates.isActive !== undefined) user.isActive = updates.isActive;
+      if (updates.assignedCompanies !== undefined) {
+        user.assignedCompanies = Array.isArray(updates.assignedCompanies)
+          ? [...new Set(updates.assignedCompanies.map(id => String(id || '').trim()).filter(Boolean))]
+          : [];
+      }
       
       user.updatedAt = new Date();
       await user.save();
       
       const userResponse = user.toObject();
       delete userResponse.password;
+      delete userResponse.passwordVault;
       
       console.log('✅ Usuario actualizado con nueva contraseña');
       

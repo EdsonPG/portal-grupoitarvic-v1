@@ -114,8 +114,9 @@ window.UserModal = class UserModal {
                                 <label for="editUserRole">Rol del Usuario</label>
                                 <select id="editUserRole" ${user.userId === 'admin' ? 'disabled' : ''} onchange="window.userModule?.handleEditRoleChange?.(this.value)">
                                     <option value="consultor" ${user.role === 'consultor' ? 'selected' : ''}>Consultor Profesional</option>
+                                    <option value="admin_operativo" ${user.role === 'admin_operativo' ? 'selected' : ''}>Project Manager (Por Empresa)</option>
                                     <option value="cliente" ${user.role === 'cliente' ? 'selected' : ''}>Cliente / Empresa</option>
-                                    <option value="admin" ${user.role === 'admin' ? 'selected' : ''}>Administrador (Acceso Total)</option>
+                                    <option value="admin" ${user.role === 'admin' ? 'selected' : ''}>Super Administrador (Acceso Total)</option>
                                 </select>
                                 ${user.userId === 'admin' ? '<small style="color: #666; font-size: 0.85rem; display: block; margin-top: 5px;">El rol del administrador principal no puede ser modificado.</small>' : ''}
                             </div>
@@ -131,6 +132,26 @@ window.UserModal = class UserModal {
                                         </option>
                                     `).join('')}
                                 </select>
+                            </div>
+
+                            <!-- Empresas Asignadas (solo para admin_operativo) -->
+                            <div class="form-group" id="editAssignedCompaniesGroup" style="${user.role === 'admin_operativo' ? 'display:block;' : 'display:none;'}">
+                                <label>Empresas a Administrar (Horas y Timesheets) *</label>
+                                <div id="editAssignedCompaniesList" style="max-height:160px; overflow-y:auto; border:1px solid #cbd5e1; border-radius:8px; padding:10px; background:#f8fafc; display:flex; flex-direction:column; gap:6px;">
+                                    ${(window.PortalDB?.cache?.companies ? Object.values(window.PortalDB.cache.companies) : []).map(c => {
+                                        const cid = c.companyId || c.id;
+                                        const isChecked = Array.isArray(user.assignedCompanies) && user.assignedCompanies.includes(cid);
+                                        return `
+                                            <label style="display:flex; align-items:center; gap:8px; margin:0; font-size:0.86rem; cursor:pointer; font-weight:500;">
+                                                <input type="checkbox" class="edit-op-company-cb" value="${cid}" ${isChecked ? 'checked' : ''}>
+                                                <span>${c.name || cid} <small style="color:#64748b;">(${cid})</small></span>
+                                            </label>
+                                        `;
+                                    }).join('') || '<small style="color:#64748b;">No hay empresas registradas aún.</small>'}
+                                </div>
+                                <small style="color:#475569; font-size:0.8rem; display:block; margin-top:4px;">
+                                    Solo verá horas, tickets y timesheets de estas empresas (sin tarifas ni facturación).
+                                </small>
                             </div>
                             
                             <!-- Nueva Contraseña -->
@@ -262,6 +283,15 @@ window.UserModal = class UserModal {
                         const compObj = companies.find(c => (c.companyId || c.id) === compSelect.value);
                         updateData.companyName = compObj ? compObj.name : compSelect.value;
                     }
+                    updateData.assignedCompanies = [];
+                } else if (formData.role === 'admin_operativo') {
+                    const selectedOpCompanies = Array.from(document.querySelectorAll('#editAssignedCompaniesList .edit-op-company-cb:checked')).map(cb => cb.value);
+                    if (selectedOpCompanies.length === 0) {
+                        throw new Error('Debes seleccionar al menos una empresa para el Administrador Operativo');
+                    }
+                    updateData.assignedCompanies = selectedOpCompanies;
+                } else {
+                    updateData.assignedCompanies = [];
                 }
             }
 
@@ -397,6 +427,16 @@ window.UserModal = class UserModal {
             return `<option value="${cid}" ${isSel}>${c.name || cid}</option>`;
         }).join('');
 
+        const opCompaniesCheckboxes = companies.map(c => {
+            const cid = c.companyId || c.id;
+            return `
+                <label style="display:flex; align-items:center; gap:8px; margin:0; font-size:0.86rem; cursor:pointer; font-weight:500;">
+                    <input type="checkbox" class="create-op-company-cb" value="${cid}">
+                    <span>${c.name || cid} <small style="color:#64748b;">(${cid})</small></span>
+                </label>
+            `;
+        }).join('') || '<small style="color:#64748b;">No hay empresas registradas aún.</small>';
+
         const modalHTML = `
             <div class="modal" id="createUserModal" style="display: flex;">
                 <div class="modal-content" style="max-width: 520px;">
@@ -430,7 +470,8 @@ window.UserModal = class UserModal {
                                 <label for="createUserRole">Rol del Usuario *</label>
                                 <select id="createUserRole" onchange="window.userModule.handleRoleChange(this.value)">
                                     <option value="consultor" selected>Consultor Profesional</option>
-                                    <option value="admin">Administrador (Acceso Total)</option>
+                                    <option value="admin_operativo">Project Manager (Por Empresa)</option>
+                                    <option value="admin">Super Administrador (Acceso Total)</option>
                                     ${isClientRole ? '<option value="cliente" selected>Cliente / Empresa</option>' : ''}
                                 </select>
                             </div>
@@ -443,6 +484,17 @@ window.UserModal = class UserModal {
                                     <option value="">-- Seleccionar Empresa --</option>
                                     ${companiesOptions}
                                 </select>
+                            </div>
+
+                            <!-- Empresas Asignadas (solo para admin_operativo) -->
+                            <div class="form-group" id="createAssignedCompaniesGroup" style="display: none;">
+                                <label>Empresas a Administrar (Horas, Tickets y Timesheets) *</label>
+                                <div id="createAssignedCompaniesList" style="max-height:160px; overflow-y:auto; border:1px solid #cbd5e1; border-radius:8px; padding:10px; background:#f8fafc; display:flex; flex-direction:column; gap:6px;">
+                                    ${opCompaniesCheckboxes}
+                                </div>
+                                <small style="color:#475569; font-size:0.8rem; display:block; margin-top:4px;">
+                                    <i class="fa-solid fa-shield-halved" style="color:#4f46e5;"></i> Este Project Manager gestionará asignaciones, soportes, proyectos, timesheets y permisos de estas empresas sin ver tarifas ni facturación. Sus validaciones pasarán al Super Administrador para aprobación final.
+                                </small>
                             </div>
 
 
@@ -496,12 +548,20 @@ window.UserModal = class UserModal {
         if (companyGroup) {
             companyGroup.style.display = (role === 'cliente') ? 'block' : 'none';
         }
+        const opCompaniesGroup = document.getElementById('createAssignedCompaniesGroup');
+        if (opCompaniesGroup) {
+            opCompaniesGroup.style.display = (role === 'admin_operativo') ? 'block' : 'none';
+        }
     }
 
     handleEditRoleChange(role) {
         const companyGroup = document.getElementById('editCompanyGroup');
         if (companyGroup) {
             companyGroup.style.display = (role === 'cliente') ? 'block' : 'none';
+        }
+        const opCompaniesGroup = document.getElementById('editAssignedCompaniesGroup');
+        if (opCompaniesGroup) {
+            opCompaniesGroup.style.display = (role === 'admin_operativo') ? 'block' : 'none';
         }
     }
 
@@ -551,6 +611,12 @@ window.UserModal = class UserModal {
                 const companies = window.PortalDB?.cache?.companies ? Object.values(window.PortalDB.cache.companies) : [];
                 const compObj = companies.find(c => (c.companyId || c.id) === compSelect.value);
                 payload.companyName = compObj ? compObj.name : compSelect.value;
+            } else if (role === 'admin_operativo') {
+                const selectedOpCompanies = Array.from(document.querySelectorAll('#createAssignedCompaniesList .create-op-company-cb:checked')).map(cb => cb.value);
+                if (selectedOpCompanies.length === 0) {
+                    throw new Error('Debe seleccionar al menos una empresa para el Administrador Operativo');
+                }
+                payload.assignedCompanies = selectedOpCompanies;
             }
 
             if (!sendActivation && manualPwd) {

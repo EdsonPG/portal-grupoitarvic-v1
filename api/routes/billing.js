@@ -162,6 +162,9 @@ router.post('/reconcile-preview', requireAdmin, async (req, res) => {
 
       return {
         reportId: report.reportId,
+        assignmentId: report.assignmentId,
+        tarifarioId: tarifa ? tarifa.tarifarioId : (report.assignmentId ? `tarifa_${report.assignmentId}` : null),
+        needsRateReview: Boolean(tarifa?.needsRateReview || (rateClient <= 0 && rateConsultant <= 0)),
         date: report.date,
         consultorId: report.userId,
         consultorNombre,
@@ -211,6 +214,7 @@ router.post('/reconcile-preview', requireAdmin, async (req, res) => {
         subtotal: Number(totalClient.toFixed(2)),
         iva: Number((totalClient * 0.16).toFixed(2)),
         totalWithIva: Number((totalClient * 1.16).toFixed(2)),
+        pendingRateCount: detailedReports.filter(r => r.needsRateReview).length,
         byConsultant: Object.values(consultantSummary),
         byProject: Object.values(projectSummary),
         items

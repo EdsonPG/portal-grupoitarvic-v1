@@ -164,15 +164,26 @@ app.get('/reset-password.html', (req, res) => {
   res.sendFile(path.join(__dirname, '..', 'reset-password.html'));
 });
 
-app.use(express.static(path.join(__dirname, '..')));
-app.use('/css', express.static(path.join(__dirname, '..', 'css')));
-app.use('/js', express.static(path.join(__dirname, '..', 'js')));
+const staticNoCacheOptions = {
+  setHeaders: (res, filePath) => {
+    if (/\.(html|js|css)$/i.test(filePath)) {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
+    }
+  }
+};
+
+app.use(express.static(path.join(__dirname, '..'), staticNoCacheOptions));
+app.use('/css', express.static(path.join(__dirname, '..', 'css'), staticNoCacheOptions));
+app.use('/js', express.static(path.join(__dirname, '..', 'js'), staticNoCacheOptions));
 app.use('/images', express.static(path.join(__dirname, '..', 'images')));
-app.use('/admin', express.static(path.join(__dirname, '..', 'admin')));
-app.use('/consultor', express.static(path.join(__dirname, '..', 'consultor')));
-app.use('/cliente', express.static(path.join(__dirname, '..', 'cliente')));
+app.use('/admin', express.static(path.join(__dirname, '..', 'admin'), staticNoCacheOptions));
+app.use('/consultor', express.static(path.join(__dirname, '..', 'consultor'), staticNoCacheOptions));
+app.use('/cliente', express.static(path.join(__dirname, '..', 'cliente'), staticNoCacheOptions));
 
 const bcrypt = require('bcryptjs');
+const { encryptPassword } = require('./utils/passwordVault');
 
 // Función para migrar contraseñas de texto plano a encriptado bcrypt
 async function migratePlaintextPasswords() {
@@ -185,13 +196,14 @@ async function migratePlaintextPasswords() {
       // Si la contraseña no está encriptada con bcrypt (no empieza con $2a$ o $2b$)
       if (user.password && !user.password.startsWith('$2a$') && !user.password.startsWith('$2b$')) {
         console.log(`🔑 Encriptando contraseña en texto plano para el usuario: ${user.name} (${user.userId})`);
+        const encryptedVault = encryptPassword(String(user.password));
         const salt = await bcrypt.genSalt(10);
         const hashedPassword = await bcrypt.hash(user.password, salt);
         
         // Actualizar directamente en la base de datos para evitar activar triggers de guardado
         await User.updateOne(
           { _id: user._id },
-          { $set: { password: hashedPassword, updatedAt: new Date() } }
+          { $set: { password: hashedPassword, passwordVault: encryptedVault, updatedAt: new Date() } }
         );
         migratedCount++;
       }
@@ -292,6 +304,7 @@ const calendarRoutes = require('./routes/calendar');  // ✅ CALENDARIO
 const videoRoutes = require('./routes/video');        // ✅ VIDEO/VOICE CALLS
 const expedientesRoutes = require('./routes/expedientes'); // ✅ EXPEDIENTES Y CSF
 const billingRoutes = require('./routes/billing'); // ✅ FACTURACIÓN Y CONCILIACIÓN
+const timesheetPermissionsRoutes = require('./routes/timesheetPermissions'); // ✅ PERMISOS SEMANALES (FIN DE SEMANA / PRÓRROGA)
 const { sendSSEToUser, broadcastSSE: broadcastSSEChat } = chatRoutes;
 
 // Usar rutas
@@ -313,6 +326,7 @@ app.use('/api/chat', authenticateToken, chatRoutes); // ✅ NUEVO
 app.use('/api/calendar', authenticateToken, calendarRoutes); // ✅ CALENDARIO
 app.use('/api/video', authenticateToken, videoRoutes); // ✅ VIDEO/VOICE CALLS
 app.use('/api/billing', authenticateToken, billingRoutes); // ✅ FACTURACIÓN Y CONCILIACIÓN
+app.use('/api/timesheet-permissions', authenticateToken, timesheetPermissionsRoutes); // ✅ PERMISOS SEMANALES
 
 // Endpoint de consulta y autodetección de Códigos Postales de México
 app.get('/api/postal-codes/:cp', (req, res) => {
@@ -359,7 +373,9 @@ app.get('/api/postal-codes/:cp', (req, res) => {
 // 👇 NUEVO: Endpoints consolidados para carga inicial ultra-rápida (Producción)
 app.get('/api/all-data/admin', authenticateToken, async (req, res) => {
   try {
-    if (req.user.role !== 'admin') {
+    const isSuper = req.user.role === 'admin';
+    const isOperative = req.user.role === 'admin_operativo';
+    if (!isSuper && !isOperative) {
       return res.status(403).json({ success: false, message: 'Acceso denegado: Se requiere rol de administrador' });
     }
 
@@ -373,6 +389,57 @@ app.get('/api/all-data/admin', authenticateToken, async (req, res) => {
     const ProjectAssignment = require('./models/ProjectAssignment');
     const TaskAssignment = require('./models/TaskAssignment');
     const Tarifario = require('./models/Tarifario');
+
+    if (isOperative) {
+      const { getAssignedCompanyIds } = require('./utils/roleScope');
+      const assignedCompanies = await getAssignedCompanyIds(req);
+      const companyFilter = { companyId: { $in: assignedCompanies } };
+
+      const [
+        companies,
+        assignments,
+        projectAssignments,
+        taskAssignments,
+        reports,
+        users,
+        projects,
+        supports,
+        modules
+      ] = await Promise.all([
+        Company.find(companyFilter),
+        Assignment.find(companyFilter).select('-tarifaConsultor -tarifaCliente'),
+        ProjectAssignment.find(companyFilter).select('-tarifaConsultor -tarifaCliente'),
+        TaskAssignment.find(companyFilter).select('-tarifaConsultor -tarifaCliente'),
+        Report.find(companyFilter).sort({ createdAt: -1 }),
+        // Project Manager puede ver todos los consultores activos (solo nombre/ID, sin datos sensibles ni tarifas) + Super Admins + su propio perfil
+        User.find({
+          $or: [
+            { userId: req.user.userId },
+            { role: 'consultor', isActive: { $ne: false } },
+            { role: 'admin', isActive: { $ne: false } }
+          ]
+        }).select('userId name role isActive isActivated profilePhoto chatStatus assignedCompanies'),
+        Project.find(),
+        Support.find(),
+        Module.find()
+      ]);
+
+      return res.json({
+        success: true,
+        data: {
+          users,
+          companies,
+          projects,
+          assignments,
+          supports,
+          modules,
+          reports,
+          projectAssignments,
+          taskAssignments,
+          tarifario: []
+        }
+      });
+    }
 
     const [
       users,
@@ -471,9 +538,9 @@ app.get('/api/all-data/consultor', authenticateToken, async (req, res) => {
       projects
     ] = await Promise.all([
       Company.find({ companyId: { $in: companyIds } }),
-      Support.find({ supportId: { $in: supportIds } }),
+      Support.find({ supportId: { $in: supportIds } }).select('-maxHours'),
       Module.find({ moduleId: { $in: moduleIds } }),
-      Project.find({ projectId: { $in: projectIds } })
+      Project.find({ projectId: { $in: projectIds } }).select('-maxHours')
     ]);
 
     res.json({

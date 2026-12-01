@@ -15,6 +15,7 @@ const notificationSchema = new mongoose.Schema({
     type: String,
     enum: [
       'report_created', 
+      'report_validated',
       'report_approved', 
       'report_rejected', 
       'report_resubmitted', 

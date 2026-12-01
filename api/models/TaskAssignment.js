@@ -35,6 +35,14 @@ const taskAssignmentSchema = new mongoose.Schema({
     type: Number,
     default: 0
   },
+  needsRateReview: {
+    type: Boolean,
+    default: false
+  },
+  createdBy: {
+    type: String,
+    default: null
+  },
   isActive: {
     type: Boolean,
     default: true

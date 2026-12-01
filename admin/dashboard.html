@@ -7,10 +7,11 @@
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
     <title>Panel Administrador - Grupo It Arvic</title>
-    <link rel="stylesheet" href="../css/shared.css?v=65">
-    <link rel="stylesheet" href="../css/admin.css?v=65">
+    <script src="../js/consoleGuard.js?v=1"></script>
+    <link rel="stylesheet" href="../css/shared.css?v=69">
+    <link rel="stylesheet" href="../css/admin.css?v=74">
     <link rel="stylesheet" href="../css/arvic-pdf-styles.css?v=65">
-    <link rel="stylesheet" href="../css/notifications.css?v=65">
+    <link rel="stylesheet" href="../css/notifications.css?v=70">
     <link rel="stylesheet" href="../css/activity-report.css?v=65">
     <link rel="stylesheet" href="../css/account-tabs.css?v=43">
     <link rel="stylesheet" href="../css/billing.css?v=49">
@@ -102,9 +103,6 @@
                                 <div class="settings-photo-preview" id="settingsPhotoPreview">
                                     <i class="fa-solid fa-user"></i>
                                 </div>
-                                <button class="settings-photo-btn" onclick="triggerPhotoUpload()" title="Cambiar foto">
-                                    <i class="fa-solid fa-camera"></i>
-                                </button>
                                 <input type="file" id="settingsPhotoInput" accept="image/*" style="display:none;" onchange="handleProfilePhotoUpload(event)">
                             </div>
                             <div class="settings-user-info">
@@ -114,9 +112,8 @@
                             </div>
                         </div>
 
-                        <!-- Status selector -->
+                        <!-- Status selector chips -->
                         <div class="settings-status-bar">
-                            <span class="settings-status-label">Estado:</span>
                             <button class="settings-status-opt active" data-status="online" onclick="setUserStatus('online')" title="En línea">
                                 <span class="status-dot online"></span> En línea
                             </button>
@@ -131,25 +128,25 @@
                         <!-- Opciones del menú agrupadas -->
                         <div class="settings-menu-items">
                             <div class="settings-menu-group">
-                                <div class="settings-group-title"><i class="fa-solid fa-user-circle"></i> Mi Cuenta</div>
+                                <div class="settings-group-title">MI CUENTA</div>
                                 <button class="settings-dropdown-link" onclick="openMyAccountSection('datos')">
-                                    <i class="fa-solid fa-id-card"></i>
+                                    <i class="fa-regular fa-user"></i>
                                     <span>Mis Datos</span>
+                                </button>
+                                <button class="settings-dropdown-link" onclick="triggerPhotoUpload()">
+                                    <i class="fa-regular fa-camera"></i>
+                                    <span>Cambiar Foto de Perfil</span>
                                 </button>
                             </div>
 
                             <div class="settings-menu-group">
-                                <div class="settings-group-title"><i class="fa-solid fa-gear"></i> Ajustes</div>
-                                <button class="settings-dropdown-link" onclick="triggerPhotoUpload()">
-                                    <i class="fa-solid fa-camera"></i>
-                                    <span>Cambiar Foto de Perfil</span>
-                                </button>
+                                <div class="settings-group-title">AJUSTES</div>
                                 <button class="settings-dropdown-link" onclick="showChangePassword()">
                                     <i class="fa-solid fa-shield-halved"></i>
                                     <span>Seguridad y Contraseña</span>
                                 </button>
                                 <div class="settings-menu-item settings-toggle-item" id="darkModeToggle" onclick="toggleDarkMode()">
-                                    <i class="fa-solid fa-moon"></i>
+                                    <i class="fa-regular fa-moon"></i>
                                     <span>Modo Oscuro</span>
                                     <div class="settings-toggle-track">
                                         <div class="settings-toggle-thumb"></div>
@@ -164,7 +161,7 @@
 
                         <!-- Footer con versión -->
                         <div class="settings-footer">
-                            Portal ARVIC v1.0.0
+                            Portal ARVIC v1.2.0
                         </div>
                     </div>
 
@@ -231,15 +228,27 @@
         <div id="notificationsPanel" class="notif-panel">
             <div class="notif-panel-content">
                 <div class="notif-panel-header">
-                    <h3><i class="fa-solid fa-bell"></i> Notificaciones</h3>
+                    <h3>Notificaciones</h3>
                     <div class="notif-header-actions">
-                        <button class="notif-mark-all" onclick="markAllNotificationsRead()" title="Marcar todas como leídas">
-                            <i class="fa-solid fa-check-double"></i>
+                        <button class="notif-mark-all-pill" onclick="markAllNotificationsRead()" title="Marcar todas como leídas">
+                            <i class="fa-solid fa-check"></i> <span>Marcar todo como leído</span>
                         </button>
-                        <button class="help-panel-close" onclick="toggleNotificationsPanel()">
+                        <button class="notif-panel-close-btn" onclick="toggleNotificationsPanel()" title="Cerrar">
                             <i class="fa-solid fa-xmark"></i>
                         </button>
                     </div>
+                </div>
+                <!-- Pestañas de filtrado -->
+                <div class="notif-tabs-bar">
+                    <button class="notif-tab active" data-tab="all" onclick="filterNotifTab('all', this)">
+                        Todas <span class="notif-tab-badge" id="notifTabAllBadge">0</span>
+                    </button>
+                    <button class="notif-tab" data-tab="pending" onclick="filterNotifTab('pending', this)">
+                        Pendientes
+                    </button>
+                    <button class="notif-tab" data-tab="system" onclick="filterNotifTab('system', this)">
+                        Sistema
+                    </button>
                 </div>
                 <div class="notif-panel-body" id="notificationsList">
                     <div class="notif-empty">
@@ -255,26 +264,62 @@
             <div class="help-panel-content">
                 <div class="help-panel-header">
                     <h3><i class="fa-solid fa-circle-question"></i> Centro de Ayuda</h3>
-                    <button class="help-panel-close" onclick="toggleHelpPanel()">
-                        <i class="fa-solid fa-xmark"></i>
-                    </button>
+                    <div class="help-header-actions">
+                        <button class="help-panel-btn-action" onclick="toggleHelpPanel()" title="Minimizar">
+                            <i class="fa-solid fa-minus"></i>
+                        </button>
+                        <button class="help-panel-btn-action" onclick="toggleHelpPanel()" title="Cerrar">
+                            <i class="fa-solid fa-xmark"></i>
+                        </button>
+                    </div>
                 </div>
 
                 <div class="help-panel-body">
                     <!-- Búsqueda rápida -->
                     <div class="help-search">
                         <i class="fa-solid fa-search"></i>
-                        <input type="text" id="helpSearchInput" placeholder="Buscar en la ayuda..." oninput="filterHelpItems(this.value)">
+                        <input type="text" id="helpSearchInput" placeholder="Buscar en la ayuda o tutoriales..." oninput="filterHelpItems(this.value)">
+                    </div>
+
+                    <!-- Categorías (Grid 2x2) -->
+                    <div class="help-section">
+                        <div class="help-section-title">CATEGORÍAS</div>
+                        <div class="help-categories-grid">
+                            <div class="help-cat-card active super-admin-only" onclick="navigateFromHelp('consultores')">
+                                <div class="help-cat-icon-box cat-blue">
+                                    <i class="fa-solid fa-users"></i>
+                                </div>
+                                <div class="help-cat-text">Gestión de Usuarios</div>
+                            </div>
+                            <div class="help-cat-card super-admin-only" onclick="navigateFromHelp('crear-asignacion')">
+                                <div class="help-cat-icon-box cat-cyan">
+                                    <i class="fa-solid fa-link"></i>
+                                </div>
+                                <div class="help-cat-text">Asignaciones y Proyectos</div>
+                            </div>
+                            <div class="help-cat-card" onclick="navigateFromHelp('timesheets-semanales')">
+                                <div class="help-cat-icon-box cat-rose">
+                                    <i class="fa-regular fa-clock"></i>
+                                </div>
+                                <div class="help-cat-text">Control de Horas</div>
+                            </div>
+                            <div class="help-cat-card super-admin-only" onclick="navigateFromHelp('tarifario')">
+                                <div class="help-cat-icon-box cat-amber">
+                                    <i class="fa-solid fa-dollar-sign"></i>
+                                </div>
+                                <div class="help-cat-text">Configurar Tarifario</div>
+                            </div>
+                        </div>
                     </div>
 
                     <!-- FAQ -->
                     <div class="help-section">
-                        <h4><i class="fa-solid fa-star"></i> Preguntas Frecuentes</h4>
+                        <div class="help-section-title">PREGUNTAS FRECUENTES</div>
                         <div class="help-faq-list" id="helpFaqList">
                             <div class="help-faq-item" data-search="usuario consultor crear agregar">
                                 <div class="help-faq-question" onclick="toggleFaq(this)">
                                     <span>¿Cómo crear un nuevo usuario consultor?</span>
-                                    <i class="fa-solid fa-chevron-down"></i>
+                                    <i class="fa-solid fa-chevron-right"></i>
                                 </div>
                                 <div class="help-faq-answer">
                                     Ve a <strong>Gestión General → Usuarios</strong> y haz clic en <strong>"+ Nuevo Usuario"</strong>. Completa el formulario con nombre, email y contraseña. El usuario podrá iniciar sesión como consultor.
@@ -283,25 +328,25 @@
                             <div class="help-faq-item" data-search="asignación soporte asignar consultor empresa">
                                 <div class="help-faq-question" onclick="toggleFaq(this)">
                                     <span>¿Cómo asignar un soporte a un consultor?</span>
-                                    <i class="fa-solid fa-chevron-down"></i>
+                                    <i class="fa-solid fa-chevron-right"></i>
                                 </div>
                                 <div class="help-faq-answer">
                                     Ve a <strong>Asignaciones → Asignar Soportes</strong>. Selecciona el consultor, empresa, soporte y módulo. Configura las tarifas y haz clic en <strong>"Crear Asignación"</strong>.
                                 </div>
                             </div>
-                            <div class="help-faq-item" data-search="reporte aprobar rechazar horas ticket">
+                            <div class="help-faq-item" data-search="reporte aprobar rechazar horas ticket timesheet evidencia permiso fin de semana prorroga extras">
                                 <div class="help-faq-question" onclick="toggleFaq(this)">
-                                    <span>¿Cómo aprobar o rechazar reportes?</span>
-                                    <i class="fa-solid fa-chevron-down"></i>
+                                    <span>¿Cómo revisar timesheets, evidencias, permisos y horas extras?</span>
+                                    <i class="fa-solid fa-chevron-right"></i>
                                 </div>
                                 <div class="help-faq-answer">
-                                    Ve a <strong>Reportes → Reportes Pendientes</strong>. Verás los tickets de horas enviados por consultores. Usa los botones de <strong>aprobar ✓</strong> o <strong>rechazar ✗</strong> en cada reporte.
+                                    Ve a <strong>Reportes → Timesheets Semanales</strong>. Usa <strong>Detalle y Evidencias</strong> para validar justificaciones, capturas adjuntas o resolver horas extras; aprueba o rechaza con <strong>✓ / ✗</strong>, y gestiona <strong>Pendientes de Envío</strong> o <strong>Permisos (Fin de Semana / Prórroga)</strong> desde la barra superior.
                                 </div>
                             </div>
                             <div class="help-faq-item" data-search="generar reporte excel pdf descargar">
                                 <div class="help-faq-question" onclick="toggleFaq(this)">
                                     <span>¿Cómo generar reportes en Excel?</span>
-                                    <i class="fa-solid fa-chevron-down"></i>
+                                    <i class="fa-solid fa-chevron-right"></i>
                                 </div>
                                 <div class="help-faq-answer">
                                     Ve a <strong>Reportes → Sistema de Reportes</strong>. Selecciona el tipo de reporte, configura el período y parámetros, visualiza la vista previa y descárgalo en formato Excel.
@@ -310,7 +355,7 @@
                             <div class="help-faq-item" data-search="tarifa tarifario precio hora consultor cliente">
                                 <div class="help-faq-question" onclick="toggleFaq(this)">
                                     <span>¿Cómo funciona el tarifario?</span>
-                                    <i class="fa-solid fa-chevron-down"></i>
+                                    <i class="fa-solid fa-chevron-right"></i>
                                 </div>
                                 <div class="help-faq-answer">
                                     El <strong>Tarifario</strong> define los precios por hora por combinación de soporte y módulo. Incluye tarifa del consultor y del cliente, con cálculo automático del margen. Se utiliza como referencia al crear asignaciones.
@@ -319,45 +364,23 @@
                         </div>
                     </div>
 
-                    <!-- Guías Rápidas -->
-                    <div class="help-section">
-                        <h4><i class="fa-solid fa-book-open"></i> Guías Rápidas</h4>
-                        <div class="help-guides">
-                            <a class="help-guide-item" href="#" onclick="event.preventDefault(); navigateFromHelp('usuarios')">
-                                <i class="fa-solid fa-users"></i>
-                                <span>Gestión de Usuarios</span>
-                            </a>
-                            <a class="help-guide-item" href="#" onclick="event.preventDefault(); navigateFromHelp('crear-asignacion')">
-                                <i class="fa-solid fa-link"></i>
-                                <span>Crear Asignaciones</span>
-                            </a>
-                            <a class="help-guide-item" href="#" onclick="event.preventDefault(); navigateFromHelp('reportes-pendientes')">
-                                <i class="fa-solid fa-chart-bar"></i>
-                                <span>Gestión de Reportes</span>
-                            </a>
-                            <a class="help-guide-item" href="#" onclick="event.preventDefault(); navigateFromHelp('tarifario')">
-                                <i class="fa-solid fa-dollar-sign"></i>
-                                <span>Configurar Tarifario</span>
-                            </a>
-                        </div>
-                    </div>
-
-                    <!-- Info del Sistema -->
-                    <div class="help-section help-system-info">
-                        <h4><i class="fa-solid fa-info-circle"></i> Información del Sistema</h4>
-                        <div class="help-info-grid">
-                            <div class="help-info-item">
-                                <span class="help-info-label">Versión</span>
-                                <span class="help-info-value">1.0.0</span>
+                    <!-- Recursos y Soporte -->
+                    <div class="help-section help-resources-section">
+                        <div class="help-section-title">RECURSOS Y SOPORTE</div>
+                        <div class="help-resources-footer">
+                            <div class="help-resources-links">
+                                <a href="#" class="help-resource-link" onclick="event.preventDefault(); showDocumentationModal();">
+                                    <i class="fa-regular fa-file-lines"></i>
+                                    <span>Ver documentación completa</span>
+                                </a>
+                                <a href="#" class="help-resource-link" onclick="event.preventDefault(); contactAdvisor();">
+                                    <i class="fa-regular fa-comments"></i>
+                                    <span>Contactar a un asesor</span>
+                                </a>
                             </div>
-                            <div class="help-info-item">
-                                <span class="help-info-label">Plataforma</span>
-                                <span class="help-info-value">Portal ARVIC</span>
-                            </div>
-                            <div class="help-info-item">
-                                <span class="help-info-label">Contacto</span>
-                                <span class="help-info-value">soporte@grupoitarvic.com</span>
-                            </div>
+                            <button type="button" class="help-btn-goto-ai" onclick="toggleHelpPanel(); window.supportBot && window.supportBot.togglePanel(true);">
+                                Ir al Asistente IA
+                            </button>
                         </div>
                     </div>
                 </div>
@@ -411,6 +434,24 @@
 
                 <!-- Contenido Principal -->
                 <div class="admin-main-content">
+
+                    <!-- Selector persistente de Empresa Activa (exclusivo para Project Manager) -->
+                    <div id="pmCompanySwitcherBar" style="display:none; margin-bottom:16px; padding:10px 16px; border-radius:12px; background:linear-gradient(135deg, #eef2ff 0%, #f8fafc 100%); border:1px solid #c7d2fe; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px;">
+                        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                            <span style="display:inline-flex; align-items:center; gap:6px; background:#4f46e5; color:#ffffff; font-size:0.75rem; font-weight:700; padding:4px 10px; border-radius:999px;">
+                                <i class="fa-solid fa-user-shield"></i> PROJECT MANAGER
+                            </span>
+                            <label for="pmActiveCompanySelect" style="font-weight:700; color:#1e1b4b; font-size:0.86rem; margin:0;">
+                                <i class="fa-solid fa-building"></i> Empresa activa:
+                            </label>
+                            <select id="pmActiveCompanySelect" onchange="setPMActiveCompany(this.value)" style="padding:6px 12px; border:1px solid #a5b4fc; border-radius:8px; font-size:0.86rem; font-weight:600; color:#0f172a; background:#ffffff; min-width:220px;">
+                                <option value="all">Todas mis empresas asignadas</option>
+                            </select>
+                        </div>
+                        <div id="pmSwitcherSummaryHint" style="font-size:0.8rem; color:#475569;">
+                            Filtra timesheets, reportes y asignaciones por empresa
+                        </div>
+                    </div>
 
                     <!-- SECCIÓN: MI CUENTA Y EXPEDIENTE DIGITAL -->
                     <div id="mi-cuenta-section" class="content-section">
@@ -658,9 +699,17 @@
                     <div id="timesheets-semanales-section" class="content-section">
                         <div class="section-header">
                             <h2 class="section-title"><i class="fa-solid fa-table-columns"></i> Timesheets Semanales</h2>
-                            <div class="section-actions">
-                                <select id="tsFilterStatus" onchange="renderAdminTimesheets()" class="crud-search" style="width:auto; min-width:160px;">
+                            <div class="section-actions" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                                <button type="button" class="btn btn-secondary" style="padding:7px 12px; font-size:0.82rem;" onclick="openAdminPendingConsultorsModal()" title="Ver consultores que aún no envían su timesheet">
+                                    <i class="fa-solid fa-user-clock"></i> Pendientes de Envío
+                                </button>
+                                <button type="button" class="btn btn-primary" style="padding:7px 12px; font-size:0.82rem; position:relative;" onclick="openAdminTimesheetPermissionsModal()" title="Autorizar captura en fin de semana o envío extemporáneo">
+                                    <i class="fa-solid fa-key"></i> Permisos (Fin de Semana / Prórroga)
+                                    <span id="adminPermRequestsBadge" style="display:none; margin-left:6px; background:#ef4444; color:#ffffff; font-size:0.72rem; font-weight:700; padding:1px 6px; border-radius:999px;">0</span>
+                                </button>
+                                <select id="tsFilterStatus" onchange="renderAdminTimesheets()" class="crud-search" style="width:auto; min-width:175px;">
                                     <option value="Pendiente">Pendientes</option>
+                                    <option value="Validado">Validados (Por Aprobar)</option>
                                     <option value="all">Todos</option>
                                     <option value="Aprobado">Aprobados</option>
                                     <option value="Rechazado">Rechazados</option>
@@ -687,7 +736,7 @@
                                     </tr>
                                 </thead>
                                 <tbody id="adminTimesheetsBody">
-                                    <tr><td colspan="12" class="empty-cell"><i class="fa-solid fa-inbox"></i> No hay timesheets</td></tr>
+                                    <tr><td colspan="13" class="empty-cell"><i class="fa-solid fa-inbox"></i> No hay timesheets</td></tr>
                                 </tbody>
                             </table>
                         </div>
@@ -697,6 +746,29 @@
                     <div id="panel-general-section" class="content-section active">
                         <div class="section-header">
                             <h2 class="section-title"><i class="fa-solid fa-gauge-high"></i> Panel General</h2>
+                        </div>
+
+                        <!-- Banner y Selector de Empresas exclusivo para Project Manager -->
+                        <div id="opAdminScopeBanner" style="display:none; margin-bottom:20px; flex-direction:column; gap:14px;">
+                            <div style="padding:14px 18px; border-radius:12px; background:linear-gradient(135deg, #eef2ff 0%, #f8fafc 100%); border:1px solid #c7d2fe; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px;">
+                                <div>
+                                    <div style="font-weight:700; color:#312e81; font-size:0.98rem; display:flex; align-items:center; gap:8px;">
+                                        <i class="fa-solid fa-user-shield" style="color:#4f46e5;"></i> Mis Empresas — Espacio de Project Manager
+                                    </div>
+                                    <div id="opAdminAssignedCompaniesText" style="font-size:0.84rem; color:#475569; margin-top:4px;">
+                                        Selecciona una empresa para ver sus timesheets, tickets y asignaciones.
+                                    </div>
+                                </div>
+                                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                                    <button type="button" class="btn btn-primary" style="padding:8px 14px; font-size:0.84rem;" onclick="showSection('timesheets-semanales')">
+                                        <i class="fa-solid fa-calendar-check"></i> Timesheets
+                                    </button>
+                                    <button type="button" class="btn btn-secondary" style="padding:8px 14px; font-size:0.84rem;" onclick="showSection('crear-asignacion')">
+                                        <i class="fa-solid fa-link"></i> Asignar Trabajo
+                                    </button>
+                                </div>
+                            </div>
+                            <div id="pmCompaniesCardsGrid" class="pm-companies-cards-grid"></div>
                         </div>
 
                         <!-- Stats Cards -->
@@ -768,7 +840,7 @@
 
                         <!-- Quick Actions + Recent Activity -->
                         <div class="panel-bottom-grid">
-                            <div class="panel-card">
+                            <div class="panel-card" id="panelQuickActionsCard">
                                 <h3><i class="fa-solid fa-bolt"></i> Acciones Rápidas</h3>
                                 <div class="quick-actions-grid">
                                     <button class="quick-action-btn" onclick="openUserModal()">
@@ -796,7 +868,7 @@
                                         <span><i class="fa-solid fa-link"></i> Asignaciones activas</span>
                                         <span class="summary-value" id="statAsignaciones">0</span>
                                     </div>
-                                    <div class="summary-row">
+                                    <div class="summary-row" id="summaryTarifarioRow">
                                         <span><i class="fa-solid fa-dollar-sign"></i> Entradas en Tarifario</span>
                                         <span class="summary-value" id="statTarifario">0</span>
                                     </div>
@@ -943,13 +1015,15 @@
                                         <th>ID</th>
                                         <th>Nombre</th>
                                         <th>Descripción</th>
+                                        <th>Horas</th>
+                                        <th>Progreso</th>
                                         <th>Expediente / Contratos</th>
                                         <th>Estado</th>
                                         <th>Acciones</th>
                                     </tr>
                                 </thead>
                                 <tbody id="soportesTableBody">
-                                    <tr><td colspan="6" class="empty-cell"><i class="fa-solid fa-headset"></i> Cargando soportes...</td></tr>
+                                    <tr><td colspan="8" class="empty-cell"><i class="fa-solid fa-headset"></i> Cargando soportes...</td></tr>
                                 </tbody>
                             </table>
                         </div>
@@ -1031,7 +1105,7 @@
                                     <div class="form-group">
                                         <div class="field-label-row">
                                             <label for="assignCompany">Empresa Cliente</label>
-                                            <button type="button" class="field-mini-action" onclick="openCompanyModal()"><i class="fa-solid fa-plus"></i> Nuevo</button>
+                                            <button type="button" class="field-mini-action pm-hide-mini-btn" onclick="openCompanyModal()"><i class="fa-solid fa-plus"></i> Nuevo</button>
                                         </div>
                                         <select id="assignCompany" name="assignCompany" required>
                                             <option value="">Seleccionar empresa</option>
@@ -1051,11 +1125,16 @@
                                     <div class="form-group">
                                         <div class="field-label-row">
                                             <label for="assignModule">Módulos</label>
-                                            <button type="button" class="field-mini-action" onclick="openModuleModal()"><i class="fa-solid fa-plus"></i> Nuevo</button>
+                                            <button type="button" class="field-mini-action pm-hide-mini-btn" onclick="openModuleModal()"><i class="fa-solid fa-plus"></i> Nuevo</button>
                                         </div>
                                         <select id="assignModule" name="assignModule" required>
                                             <option value="">Seleccionar Módulo</option>
                                         </select>
+                                    </div>
+
+                                    <div class="form-group">
+                                        <label for="assignDescription">Descripción del Trabajo / Alcance <span class="pm-required-star" style="color:#ef4444;">*</span></label>
+                                        <textarea id="assignDescription" name="assignDescription" rows="3" maxlength="500" placeholder="Describe qué actividades o soporte atenderá el consultor (visible para el Super Admin en Tarifario)"></textarea>
                                     </div>
                                 </div>
 
@@ -1147,7 +1226,7 @@
                                     <div class="form-group">
                                         <div class="field-label-row">
                                             <label for="assignProjectCompany">Empresa Cliente</label>
-                                            <button type="button" class="field-mini-action" onclick="openCompanyModal()"><i class="fa-solid fa-plus"></i> Nuevo</button>
+                                            <button type="button" class="field-mini-action pm-hide-mini-btn" onclick="openCompanyModal()"><i class="fa-solid fa-plus"></i> Nuevo</button>
                                         </div>
                                         <select id="assignProjectCompany" name="assignProjectCompany" required>
                                             <option value="">Seleccionar empresa cliente</option>
@@ -1157,11 +1236,16 @@
                                     <div class="form-group">
                                         <div class="field-label-row">
                                             <label for="assignProjectModule">Módulo</label>
-                                            <button type="button" class="field-mini-action" onclick="openModuleModal()"><i class="fa-solid fa-plus"></i> Nuevo</button>
+                                            <button type="button" class="field-mini-action pm-hide-mini-btn" onclick="openModuleModal()"><i class="fa-solid fa-plus"></i> Nuevo</button>
                                         </div>
                                         <select id="assignProjectModule" name="assignProjectModule" required>
                                             <option value="">Seleccionar módulo</option>
                                         </select>
+                                    </div>
+
+                                    <div class="form-group">
+                                        <label for="assignProjectDescription">Descripción del Trabajo / Alcance <span class="pm-required-star" style="color:#ef4444;">*</span></label>
+                                        <textarea id="assignProjectDescription" name="assignProjectDescription" rows="3" maxlength="500" placeholder="Describe qué actividades o entregables trabajará el consultor en este proyecto (visible para el Super Admin en Tarifario)"></textarea>
                                     </div>
                                 </div>
 
@@ -1465,33 +1549,28 @@
                             </div>
                         </div>
                         
-                        <div class="reports-table-container">
-                            <table class="admin-table reports-table" id="reportsTable">
+                        <div class="admin-ts-table-container">
+                            <table class="crud-table compact-reports-table" id="reportsTable">
                                 <thead>
                                     <tr>
-                                        <th style="width: 40px; text-align: center;">
+                                        <th style="width: 36px; text-align: center;">
                                             <input type="checkbox" id="selectAllReports" onclick="toggleAllReportsSelection(this)">
                                         </th>
-                                        <th>ID Consultor</th>
-                                        <th>Nombre Consultor</th>
-                                        <th>Cliente (Empresa)</th>
-                                        <th>Soporte/Proyecto</th>
+                                        <th>Consultor</th>
+                                        <th>Cliente</th>
+                                        <th>Soporte / Proyecto</th>
                                         <th>Módulo</th>
                                         <th>Descripción</th>
-                                        <th>Horas Reportadas</th>
-                                        <th>Fecha Reporte</th>
+                                        <th style="text-align: center;">Horas</th>
+                                        <th>Fecha</th>
                                         <th>Estado</th>
-                                        <th>Acciones / Estatus Rápidos</th>
+                                        <th style="text-align: center;">Acciones</th>
                                     </tr>
                                 </thead>
                                 <tbody id="reportsTableBody">
                                     <tr>
-                                        <td colspan="9" class="empty-table-message">
-                                            <div class="empty-state">
-                                                <div class="empty-state-icon"> <i class="fa-solid fa-file"></i> </div>
-                                                <div class="empty-state-title">No hay reportes</div>
-                                                <div class="empty-state-desc">Los reportes enviados por consultores aparecerán aquí</div>
-                                            </div>
+                                        <td colspan="10" class="empty-cell">
+                                            <i class="fa-solid fa-inbox"></i> No hay reportes pendientes
                                         </td>
                                     </tr>
                                 </tbody>
@@ -1550,27 +1629,22 @@
                             </div>
                         </div>
                         
-                        <div class="reports-table-container">
-                            <table class="admin-table reports-table" id="approvedReportsTable">
+                        <div class="admin-ts-table-container">
+                            <table class="crud-table compact-reports-table" id="approvedReportsTable">
                                 <thead>
                                     <tr>
-                                        <th>ID Consultor</th>
-                                        <th>Nombre Consultor</th>
-                                        <th>ID Cliente</th>
-                                        <th>Cliente (Empresa)</th>
-                                        <th>Soporte</th>
+                                        <th>Consultor</th>
+                                        <th>Cliente</th>
+                                        <th>Soporte / Proyecto</th>
                                         <th>Módulo</th>
-                                        <th>Horas Acumuladas</th>
+                                        <th style="text-align: center;">Reportes</th>
+                                        <th style="text-align: center;">Horas Acumuladas</th>
                                     </tr>
                                 </thead>
                                 <tbody id="approvedReportsTableBody">
                                     <tr>
-                                        <td colspan="7" class="empty-table-message">
-                                            <div class="empty-state">
-                                                <div class="empty-state-icon"> <i class="fa-solid fa-check"></i> </div>
-                                                <div class="empty-state-title">No hay reportes aprobados</div>
-                                                <div class="empty-state-desc">Los reportes aprobados aparecerán aquí con horas acumuladas</div>
-                                            </div>
+                                        <td colspan="6" class="empty-cell">
+                                            <i class="fa-solid fa-inbox"></i> No hay reportes aprobados
                                         </td>
                                     </tr>
                                 </tbody>
@@ -1653,29 +1727,25 @@
                         
                     
                         <!-- Tabla de Reportes Generados -->
-                        <div class="reports-table-container">
-                            <table class="admin-table reports-table" id="generatedReportsTable">
+                        <div class="admin-ts-table-container">
+                            <table class="crud-table compact-reports-table" id="generatedReportsTable">
                                 <thead>
                                     <tr>
-                                        <th>Nombre del Archivo</th>
-                                        <th>Tipo de Reporte</th>
+                                        <th>Archivo</th>
+                                        <th>Tipo</th>
                                         <th>Período</th>
-                                        <th>Registros</th>
-                                        <th>Horas Totales</th>
-                                        <th>Monto Total</th>
-                                        <th>Fecha Generación</th>
-                                        <th>Descargas</th>
-                                        <th>Acciones</th>
+                                        <th style="text-align: center;">Reg.</th>
+                                        <th style="text-align: center;">Horas</th>
+                                        <th style="text-align: right;">Monto</th>
+                                        <th>Generado</th>
+                                        <th style="text-align: center;">Descargas</th>
+                                        <th style="text-align: center;">Acciones</th>
                                     </tr>
                                 </thead>
                                 <tbody id="generatedReportsTableBody">
                                     <tr>
-                                        <td colspan="9" class="empty-table-message">
-                                            <div class="empty-state">
-                                                <div class="empty-state-icon"> <i class="fa-solid fa-chart-pie"></i> </div>
-                                                <div class="empty-state-title">No hay reportes generados</div>
-                                                <div class="empty-state-desc">Los reportes Excel generados aparecerán en este historial</div>
-                                            </div>
+                                        <td colspan="9" class="empty-cell">
+                                            <i class="fa-solid fa-inbox"></i> No hay reportes generados
                                         </td>
                                     </tr>
                                 </tbody>
@@ -1749,6 +1819,9 @@
                                 </button>
                             </div>
                         </div>
+                        <!-- Bandeja rápida de Asignaciones Pendientes de Tarifa (creadas por Project Managers) -->
+                        <div id="pendingRatesQuickPanel" style="display:none;"></div>
+
                         <!-- Estadísticas rápidas -->
                         <div class="tarifario-stats">
                             <div class="stat-card">
@@ -2091,12 +2164,58 @@
                     <textarea id="supportDescription" placeholder="Descripción detallada del soporte" rows="3"></textarea>
                 </div>
                 <div class="form-group">
+                    <label for="supportMaxHours"><i class="fa-solid fa-clock"></i> Límite de Horas (Bolsa de Soporte)</label>
+                    <label style="display:flex; align-items:center; gap:8px; font-weight:500; font-size:0.86rem; text-transform:none; letter-spacing:0; margin:4px 0 8px; cursor:pointer;">
+                        <input type="checkbox" id="supportUnlimitedHours" checked onchange="toggleSupportHoursInput('supportMaxHours', this.checked)">
+                        Libre (sin límite de horas)
+                    </label>
+                    <input type="number" id="supportMaxHours" placeholder="Ej: 40" min="1" step="0.5" disabled oninput="if(this.value && Number(this.value)>0){ const c=document.getElementById('supportUnlimitedHours'); if(c) c.checked=false; }">
+                    <small class="form-hint">Define una bolsa máxima de horas para este soporte o déjalo libre sin límite. Las tareas hijas no tienen límite propio y sus horas se acumulan a este soporte.</small>
+                </div>
+                <div class="form-group">
                     <button type="submit" class="btn btn-primary">Crear Soporte</button>
                 </div>
             </form>
         </div>
     </div>
 </div>
+
+    <!-- Modal Editar Soporte -->
+    <div id="editSupportModal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title"><i class="fa-solid fa-pen-to-square"></i> Editar Soporte</h2>
+                <button class="close" onclick="closeModal('editSupportModal')">&times;</button>
+            </div>
+            <div class="modal-body">
+                <form id="editSupportForm" class="admin-form">
+                    <input type="hidden" id="editSupportId">
+                    <div class="form-group">
+                        <label for="editSupportName">Nombre del Soporte *</label>
+                        <input type="text" id="editSupportName" placeholder="Nombre del soporte" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="editSupportDescription">Descripción (opcional)</label>
+                        <textarea id="editSupportDescription" placeholder="Descripción detallada del soporte" rows="3"></textarea>
+                    </div>
+                    <div class="form-group">
+                        <label for="editSupportMaxHours"><i class="fa-solid fa-clock"></i> Límite de Horas (Bolsa de Soporte)</label>
+                        <label style="display:flex; align-items:center; gap:8px; font-weight:500; font-size:0.86rem; text-transform:none; letter-spacing:0; margin:4px 0 8px; cursor:pointer;">
+                            <input type="checkbox" id="editSupportUnlimitedHours" onchange="toggleSupportHoursInput('editSupportMaxHours', this.checked)">
+                            Libre (sin límite de horas)
+                        </label>
+                        <input type="number" id="editSupportMaxHours" placeholder="Ej: 40" min="1" step="0.5" oninput="if(this.value && Number(this.value)>0){ const c=document.getElementById('editSupportUnlimitedHours'); if(c) c.checked=false; }">
+                        <small class="form-hint">Marca "Libre (sin límite)" o deja en 0 para no establecer tope. Las tareas hijas no tienen límite propio y sus horas se acumulan a este soporte.</small>
+                    </div>
+                    <div class="form-group">
+                        <button type="submit" class="btn btn-primary">
+                            <i class="fa-solid fa-floppy-disk"></i> Guardar Cambios
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
 
     <!-- Modal: Crear/Editar Tarea -->
     <div id="taskModal" class="modal" style="display: none;">
@@ -2180,7 +2299,7 @@
                     </div>
                     
                     <!-- Paso 3: Tarifas -->
-                    <div class="form-section">
+                    <div class="form-section" id="taskTarifasSection">
                         <h4><i class="fa-solid fa-money-bill"></i> Tarifas</h4>
                         
                         <div class="form-row">
@@ -2397,7 +2516,7 @@
                 <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 0.5rem 0;">
 
                 <!-- Rates and Margin Section -->
-                <div class="detail-rates-card">
+                <div class="detail-rates-card" id="detailTaskTarifasSection">
                     <div style="text-align: center;">
                         <small class="rate-label">Tarifa Consultor</small>
                         <strong id="detailTaskTarifaConsultor" class="rate-value"></strong>
@@ -2464,7 +2583,7 @@
                         </div>
                     </div>
                     
-                    <div class="form-section">
+                    <div class="form-section" id="editSupportTarifasGroup">
                         <h4><i class="fa-solid fa-money-bill"></i> Tarifas</h4>
                         
                         <div class="form-row">
@@ -2562,7 +2681,7 @@
                         </div>
                     </div>
                     
-                    <div class="form-section">
+                    <div class="form-section" id="editProjectTarifasGroup">
                         <h4><i class="fa-solid fa-money-bill"></i> Tarifas</h4>
                         
                         <div class="form-row">
@@ -2736,33 +2855,33 @@
         </div>
     </div>
 
-    <script src="../js/databaseMongoDB.js?v=36"></script>
+    <script src="../js/databaseMongoDB.js?v=54"></script>
     <script src="../js/modules/toastSystem.js?v=35"></script>
-    <script src="../js/auth.js?v=35"></script>
+    <script src="../js/auth.js?v=53"></script>
     <script src="../js/utils.js?v=35"></script>
-    <script src="../js/settings-menu.js?v=35"></script>
+    <script src="../js/settings-menu.js?v=37"></script>
     <script src="../js/csf-parser.js?v=35"></script>
-    <script src="../js/account-tabs.js?v=35"></script>
+    <script src="../js/account-tabs.js?v=46"></script>
     <script src="../js/expedientes-matrix.js?v=35"></script>
     
     <!-- Scripts Módulo de Usuarios (Cargados secuencialmente) -->
     <script src="../js/modules/users/UserRepository.js?v=36"></script>
     <script src="../js/modules/users/UserValidator.js?v=36"></script>
     <script src="../js/modules/users/UserService.js?v=36"></script>
-    <script src="../js/modules/users/UserModal.js?v=36"></script>
+    <script src="../js/modules/users/UserModal.js?v=38"></script>
     <script src="../js/modules/users/index.js?v=36"></script>
     <script src="../js/module-acronym-utils.js?v=36"></script>
     
-    <script src="admin.js?v=60"></script>
-    <script src="../js/modules/billingModule.js?v=51"></script>
+    <script src="admin.js?v=87"></script>
+    <script src="../js/modules/billingModule.js?v=52"></script>
 
 
 
-    <script src="../js/supportBot.js?v=7"></script>
+    <script src="../js/supportBot.js?v=53"></script>
     <script src="../js/modules/calendarModule.js?v=7"></script>
     <script src="../js/activity-report-generator.js?v=7"></script>
     <script src="../js/arvic-pdf-exporter.js?v=7"></script>
-    <script src="../js/chatWidget.js?v=9"></script>
+    <script src="../js/chatWidget.js?v=53"></script>
 
     <!-- Compatibilidad con funciones legadas (Contenedores Fantasma) -->
     <div style="display: none !important;" aria-hidden="true">

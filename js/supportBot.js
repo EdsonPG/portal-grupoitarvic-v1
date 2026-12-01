@@ -48,12 +48,14 @@ class SupportChatBot {
                     </div>
                 </div>
                 <div class="support-bot-header-actions">
-                    <button class="support-bot-new" id="supportBotNewBtn" title="Nueva Conversación" aria-label="Nueva Conversación"><i class="fa-solid fa-plus"></i></button>
-                    <button class="support-bot-close" id="supportBotCloseBtn" aria-label="Cerrar soporte"><i class="fa-solid fa-xmark"></i></button>
+                    <button class="support-bot-btn" id="supportBotMinimizeBtn" title="Minimizar" aria-label="Minimizar"><i class="fa-solid fa-minus"></i></button>
+                    <button class="support-bot-btn" id="supportBotCloseBtn" title="Cerrar soporte" aria-label="Cerrar soporte"><i class="fa-solid fa-xmark"></i></button>
                 </div>
             </div>
-            <div class="support-bot-messages" id="supportBotMessages"></div>
-            <div class="support-bot-quick-replies" id="supportBotQuickReplies"></div>
+            <div class="support-bot-body" id="supportBotBody" style="flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;">
+                <div class="support-bot-messages" id="supportBotMessages" style="flex:0 0 auto;overflow:visible;"></div>
+                <div class="support-bot-quick-replies" id="supportBotQuickReplies" style="flex-shrink:0;"></div>
+            </div>
             <div class="support-bot-input-area">
                 <input type="text" id="supportBotInput" placeholder="Escribe tu consulta aquí..." autocomplete="off" />
                 <button id="supportBotSendBtn" title="Enviar"><i class="fa-solid fa-paper-plane"></i></button>
@@ -62,12 +64,13 @@ class SupportChatBot {
 
         document.body.appendChild(this.container);
 
+        this.bodyArea = this.container.querySelector('#supportBotBody');
         this.messagesArea = this.container.querySelector('#supportBotMessages');
         this.quickRepliesArea = this.container.querySelector('#supportBotQuickReplies');
         this.input = this.container.querySelector('#supportBotInput');
         this.sendBtn = this.container.querySelector('#supportBotSendBtn');
         this.closeBtn = this.container.querySelector('#supportBotCloseBtn');
-        this.newBtn = this.container.querySelector('#supportBotNewBtn');
+        this.minimizeBtn = this.container.querySelector('#supportBotMinimizeBtn');
     }
 
     initEvents() {
@@ -84,6 +87,7 @@ class SupportChatBot {
             });
         });
 
+        if (this.minimizeBtn) this.minimizeBtn.onclick = () => this.togglePanel(false);
         this.closeBtn.onclick = () => this.togglePanel(false);
         this.sendBtn.onclick = () => this.handleUserInput();
         
@@ -251,6 +255,8 @@ class SupportChatBot {
         const text = this.input.value.trim();
         if (!text) return;
 
+        const priorHistory = this.chatHistory.slice(-6);
+
         this.input.value = '';
         this.hideQuickReplies();
         this.addUserMessage(text);
@@ -262,7 +268,7 @@ class SupportChatBot {
         this.chatHistory.push({ role: 'user', text });
 
         // Intentar responder vía IA de Gemini
-        this.getAIResponse(text);
+        this.getAIResponse(text, priorHistory);
     }
 
     addUserMessage(text) {
@@ -321,6 +327,14 @@ class SupportChatBot {
             return;
         }
 
+        const title = document.createElement('div');
+        title.className = 'bot-section-title';
+        title.textContent = 'Atajos frecuentes';
+        this.quickRepliesArea.appendChild(title);
+
+        const chipsGrid = document.createElement('div');
+        chipsGrid.className = 'bot-chips-grid';
+
         replies.forEach(reply => {
             const btn = document.createElement('button');
             btn.className = 'bot-quick-reply';
@@ -332,9 +346,62 @@ class SupportChatBot {
                 this.showTypingIndicator();
                 setTimeout(() => this.processLocalAction(reply.id), 600);
             };
-            this.quickRepliesArea.appendChild(btn);
+            chipsGrid.appendChild(btn);
         });
-        
+        this.quickRepliesArea.appendChild(chipsGrid);
+
+        // Preguntas Frecuentes Integradas (solo en vista inicial de bienvenida)
+        if (this.chatHistory.length === 0) {
+            const isAdminRole = this.currentUser && this.currentUser.role === 'admin';
+            const faqItems = isAdminRole
+                ? [
+                    {
+                        title: '¿Cómo crear asignaciones y tarifarios?',
+                        body: 'Consulta guías paso a paso para crear asignaciones de soportes o proyectos, configurar tarifarios y revisar reportes de horas en el Centro de Ayuda.'
+                    },
+                    {
+                        title: '¿Cómo aprobar timesheets y evidencias?',
+                        body: 'En Reportes Pendientes puedes abrir "Detalle y Evidencias" para revisar justificaciones y capturas adjuntas, o escribir tus dudas directamente aquí en el chat.'
+                    },
+                    {
+                        title: 'Buscador inteligente con IA',
+                        body: 'Escribe cualquier consulta técnica o duda de uso en el cuadro inferior y el Asistente IA te responderá con instrucciones paso a paso.'
+                    }
+                ]
+                : [
+                    {
+                        title: '¿Cómo registrar horas y adjuntar evidencias?',
+                        body: 'Ingresa tus horas en el Timesheet semanal y haz clic en el indicador de detalle para describir tu actividad y pegar capturas de pantalla con Ctrl+V.'
+                    },
+                    {
+                        title: '¿Cómo funciona el ticket consecutivo?',
+                        body: 'Al agregar una fila o seleccionar una asignación, el sistema genera automáticamente el siguiente folio de la serie documental para ese cliente y proyecto.'
+                    },
+                    {
+                        title: 'Buscador inteligente con IA',
+                        body: 'Escribe cualquier consulta técnica o duda de uso en el cuadro inferior y el Asistente IA te responderá con instrucciones paso a paso.'
+                    }
+                ];
+
+            const faqSection = document.createElement('div');
+            faqSection.className = 'bot-faq-section';
+            faqSection.innerHTML = `
+                <div class="bot-section-title" style="margin-top: 10px;">Preguntas Frecuentes</div>
+                ${faqItems.map(item => `
+                    <div class="bot-faq-accordion-item">
+                        <div class="bot-faq-accordion-header" onclick="this.parentElement.classList.toggle('open')">
+                            <span>${item.title}</span>
+                            <i class="fa-solid fa-chevron-down"></i>
+                        </div>
+                        <div class="bot-faq-accordion-body">
+                            ${item.body}
+                        </div>
+                    </div>
+                `).join('')}
+            `;
+            this.quickRepliesArea.appendChild(faqSection);
+        }
+
         this.quickRepliesArea.style.display = 'flex';
         this.scrollToBottom();
         this.saveSessionHistory(replies);
@@ -346,22 +413,27 @@ class SupportChatBot {
 
     // === CANAL 1: CONSULTA DE INTELIGENCIA ARTIFICIAL (GEMINI) ===
 
-    async getAIResponse(text) {
+    async getAIResponse(text, priorHistory = null) {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 14000);
         try {
-            const token = localStorage.getItem('arvic_token');
+            const token = localStorage.getItem('arvic_token') || sessionStorage.getItem('arvic_token');
+            const historyToSend = Array.isArray(priorHistory) ? priorHistory : this.chatHistory.slice(-7, -1);
             const response = await fetch(`${this.apiBase}/api/chat/support-bot`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
                     'Authorization': token ? `Bearer ${token}` : ''
                 },
+                signal: controller.signal,
                 body: JSON.stringify({
                     message: text,
-                    chatHistory: this.chatHistory.slice(-6) // Enviar solo los últimos 6 mensajes como contexto
+                    chatHistory: historyToSend
                 })
             });
+            clearTimeout(timeoutId);
 
-            // Si hay problemas de rate-limit o API Key no configurada, usar fallback de inmediato
+            // Si hay problemas de rate-limit, saturación o API Key no configurada, usar fallback de inmediato
             if (!response.ok) {
                 console.warn(`Respuesta API no satisfactoria (${response.status}). Cambiando a NLP local...`);
                 this.processLocalNLP(text);
@@ -377,7 +449,7 @@ class SupportChatBot {
                 const sub = document.getElementById('botSubTitle');
                 if (sub) sub.textContent = 'Asistente IA (Online)';
 
-                this.addSystemMessage(data.reply, true);
+                this.addSystemMessage(this.formatBotMarkdown(data.reply), true);
 
                 if (data.escalated) {
                     this.showQuickReplies([
@@ -395,9 +467,17 @@ class SupportChatBot {
             }
 
         } catch (error) {
-            console.warn('Fallo de red en API de soporte. Cambiando a NLP local...', error);
+            clearTimeout(timeoutId);
+            console.warn('Fallo de red o timeout en API de soporte. Cambiando a NLP local...', error);
             this.processLocalNLP(text);
         }
+    }
+
+    formatBotMarkdown(text) {
+        return this.escapeHTML(String(text || ''))
+            .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+            .replace(/`([^`]+)`/g, '<code>$1</code>')
+            .replace(/\n/g, '<br>');
     }
 
     // === CANAL 2: PROCESADOR NLP LOCAL (FALLBACK / OPCIÓN A) ===
@@ -431,6 +511,15 @@ class SupportChatBot {
                 weight: 1,
                 action: () => {
                     response = `¡Hola! ¿En qué puedo ayudarte hoy en el Portal ARVIC?`;
+                    quickReplies = this.getWelcomeReplies();
+                }
+            },
+            {
+                id: 'que_es_esto',
+                keywords: ['que es esto', 'para que sirve', 'quien eres', 'como funciona', 'que haces', 'que es el portal'],
+                weight: 1.8,
+                action: () => {
+                    response = `Soy el <strong>Asistente Virtual de Soporte ARVIC</strong> 🤖. Te ayudo a resolver dudas sobre el portal (registro de horas semanales, evidencias, permisos de fin de semana, aprobaciones o convenios) y puedo canalizar cualquier problema técnico directamente con el Administrador.`;
                     quickReplies = this.getWelcomeReplies();
                 }
             },
@@ -664,7 +753,8 @@ class SupportChatBot {
                     // Si el usuario es consultor, abrir conversación con admin
                     if (this.currentUser.role !== 'admin') {
                         setTimeout(() => {
-                            const adminContact = window.chatWidget.contacts.find(c => c.userId === 'admin');
+                            const contacts = Array.isArray(window.chatWidget?.contacts) ? window.chatWidget.contacts : [];
+                            const adminContact = contacts.find(c => c.role === 'admin') || contacts.find(c => c.userId === 'admin');
                             if (adminContact) window.chatWidget.selectContact(adminContact);
                         }, 500);
                     }
@@ -691,21 +781,28 @@ class SupportChatBot {
                     this.showTypingIndicator();
                     
                     try {
-                        // A. Llamar REST API de email
+                        // A. El endpoint /api/chat/support-email envía correo de respaldo y escala al chat de TODOS los administradores activos
                         const emailRes = await window.PortalDB.sendSupportEmail(description);
-                        
-                        // B. Enviar mensaje automático por chat al administrador
-                        if (this.currentUser.role !== 'admin') {
-                            await window.PortalDB.sendChatMessage({
-                                receiverId: 'admin',
-                                message: `🤖 [SOPORTE AUTOMÁTICO]: El consultor ${this.currentUser.name || this.currentUser.userId} solicita ayuda técnica por medio del Asistente Virtual. Detalle: "${description}"`
-                            });
+
+                        // B. Fallback cliente solo si el backend no confirmó escalación en chat
+                        if (this.currentUser.role !== 'admin' && !emailRes?.chatEscalated) {
+                            const contacts = Array.isArray(window.chatWidget?.contacts) ? window.chatWidget.contacts : [];
+                            const adminTargets = contacts.filter(c => c.role === 'admin').map(c => c.userId);
+                            const recipients = adminTargets.length > 0 ? adminTargets : ['admin'];
+                            await Promise.all(recipients.map(rId =>
+                                window.PortalDB.sendChatMessage({
+                                    receiverId: rId,
+                                    message: `🤖 [SOPORTE AUTOMÁTICO]: ${this.currentUser.name || this.currentUser.userId} solicita ayuda técnica por medio del Asistente Virtual. Detalle: "${description}"`
+                                }).catch(() => {})
+                            ));
                         }
 
-                        if (emailRes.success) {
-                            this.addSystemMessage("✅ ¡Solicitud enviada! He mandado un reporte de correo técnico y le he escrito un mensaje directo al Administrador en tu Chat General con el detalle de tu problema para que te responda cuanto antes.");
+                        if (emailRes && emailRes.emailSent) {
+                            this.addSystemMessage("✅ ¡Solicitud enviada! He mandado un reporte de correo técnico y le he escrito un mensaje directo al equipo de Administración en tu Chat General con el detalle de tu problema para que te respondan cuanto antes.");
+                        } else if (emailRes && emailRes.success) {
+                            this.addSystemMessage("⚠️ He enviado un mensaje de soporte al chat de Administración, aunque el correo de respaldo no estuvo disponible. El equipo de Administración te atenderá pronto en tu Chat General.");
                         } else {
-                            this.addSystemMessage("⚠️ He enviado un mensaje de soporte al chat del Administrador, pero no pudimos enviar el correo de respaldo. El Administrador te atenderá pronto en tu Chat General.");
+                            this.addSystemMessage("⚠️ He intentado notificar al equipo de Administración por chat. Si necesitas respuesta urgente, escríbenos desde el menú **Chat** del banner superior.");
                         }
                     } catch (e) {
                         this.addSystemMessage("❌ Hubo un error de conexión al procesar la escalación. Por favor, escribe tu consulta directamente al Administrador a través del menú **Chat** del banner superior.");
@@ -727,9 +824,15 @@ class SupportChatBot {
         }
     }
 
-    scrollToBottom() {
+    scrollToBottom(force = false) {
         requestAnimationFrame(() => {
-            this.messagesArea.scrollTop = this.messagesArea.scrollHeight;
+            const scroller = this.bodyArea || this.messagesArea;
+            if (!scroller) return;
+            if (!force && this.chatHistory.length === 0) {
+                scroller.scrollTop = 0;
+            } else {
+                scroller.scrollTop = scroller.scrollHeight;
+            }
         });
     }
 

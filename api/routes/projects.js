@@ -7,8 +7,12 @@ function isAdmin(req) {
   return req.user?.role === 'admin';
 }
 
+function isAnyAdmin(req) {
+  return req.user?.role === 'admin' || req.user?.role === 'admin_operativo';
+}
+
 async function getVisibleProjectIds(req) {
-  if (isAdmin(req)) return null;
+  if (isAnyAdmin(req)) return null;
 
   if (req.user?.role === 'cliente') {
     const companyId = req.user.companyId;
@@ -55,8 +59,8 @@ router.get('/:id', async (req, res) => {
 
 // POST crear proyecto
 router.post('/', async (req, res) => {
-  if (req.user.role !== 'admin') {
-    return res.status(403).json({ success: false, message: 'Acceso denegado: Se requiere rol de administrador' });
+  if (!isAnyAdmin(req)) {
+    return res.status(403).json({ success: false, message: 'Acceso denegado: Se requiere rol de administrador o Project Manager' });
   }
 
   try {
@@ -74,8 +78,8 @@ router.post('/', async (req, res) => {
 
 // PUT actualizar proyecto
 router.put('/:id', async (req, res) => {
-  if (req.user.role !== 'admin') {
-    return res.status(403).json({ success: false, message: 'Acceso denegado: Se requiere rol de administrador' });
+  if (!isAnyAdmin(req)) {
+    return res.status(403).json({ success: false, message: 'Acceso denegado: Se requiere rol de administrador o Project Manager' });
   }
 
   try {

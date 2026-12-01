@@ -183,7 +183,7 @@ class AuthSystem {
     // === LOGIN Y LOGOUT ===
     async login(userId, password) {
     try {
-        console.log('Intentando login con:', userId, password);
+        console.log('Intentando login con usuario:', userId);
         
         // Validar campos requeridos
         if (!userId || !password) {
@@ -210,19 +210,6 @@ class AuthSystem {
         // Detectar tipo automáticamente basado en el usuario obtenido
         let detectedUserType = user.role;
 
-        /*
-        // Verificación adicional de seguridad
-        if (userId === 'admin' && password !== 'hperez1402.') {
-            return {
-                success: false,
-                message: 'Credenciales incorrectas'
-            };
-        }
-        */
-
-        if (userId !== 'admin' && user.role === 'consultor') {
-            // Ya no se requiere un formato estricto de contraseña
-        }
         // Guardar sesión
         const sessionSaved = this.saveCurrentSession(user);
         
@@ -307,8 +294,16 @@ class AuthSystem {
         return this.currentUser && this.currentUser.role === role;
     }
 
-    isAdmin() {
+    isSuperAdmin() {
         return this.hasRole('admin');
+    }
+
+    isOperationalAdmin() {
+        return this.hasRole('admin_operativo');
+    }
+
+    isAdmin() {
+        return this.hasRole('admin') || this.hasRole('admin_operativo');
     }
 
     isConsultor() {
@@ -320,7 +315,7 @@ class AuthSystem {
     }
 
     canAccessAdminPanel() {
-        return this.isAdmin();
+        return this.isSuperAdmin() || this.isOperationalAdmin();
     }
 
     canAccessConsultorPanel() {

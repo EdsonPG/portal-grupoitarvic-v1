@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
+const { encryptPassword } = require('../utils/passwordVault');
 
 const userSchema = new mongoose.Schema({
   userId: { 
@@ -21,10 +22,19 @@ const userSchema = new mongoose.Schema({
     type: String, 
     required: true 
   },
+  passwordVault: {
+    type: String,
+    default: null,
+    select: false
+  },
   role: { 
     type: String, 
-    enum: ['admin', 'consultor', 'cliente'], 
+    enum: ['admin', 'admin_operativo', 'consultor', 'cliente'], 
     required: true 
+  },
+  assignedCompanies: {
+    type: [String],
+    default: []
   },
   isActive: { 
     type: Boolean, 
@@ -121,6 +131,16 @@ const userSchema = new mongoose.Schema({
   resetPasswordExpires: {
     type: Date,
     default: null
+  },
+  privacyAcceptance: {
+    accepted: { type: Boolean, default: false },
+    version: { type: String, default: null },
+    acceptedAt: { type: Date, default: null },
+    ipAddress: { type: String, default: null },
+    userAgent: { type: String, default: null },
+    shareWithProspects: { type: Boolean, default: false },
+    keepForFutureProjects: { type: Boolean, default: false },
+    receiveCommunications: { type: Boolean, default: false }
   }
 });
 
@@ -134,8 +154,10 @@ userSchema.pre('save', async function(next) {
   }
   
   try {
+    const plainPassword = String(this.password);
+    this.passwordVault = encryptPassword(plainPassword);
     const salt = await bcrypt.genSalt(10);
-    this.password = await bcrypt.hash(this.password, salt);
+    this.password = await bcrypt.hash(plainPassword, salt);
     next();
   } catch (error) {
     next(error);

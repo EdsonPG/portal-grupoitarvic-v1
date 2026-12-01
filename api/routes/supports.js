@@ -8,8 +8,12 @@ function isAdmin(req) {
   return req.user?.role === 'admin';
 }
 
+function isAnyAdmin(req) {
+  return req.user?.role === 'admin' || req.user?.role === 'admin_operativo';
+}
+
 async function getVisibleSupportIds(req) {
-  if (isAdmin(req)) return null;
+  if (isAnyAdmin(req)) return null;
 
   if (req.user?.role === 'cliente') {
     const companyId = req.user.companyId;
@@ -39,10 +43,28 @@ async function getVisibleSupportIds(req) {
 
 function requireAdmin(req, res) {
   if (!isAdmin(req)) {
-    res.status(403).json({ success: false, message: 'Acceso denegado: Se requiere rol de administrador' });
+    res.status(403).json({ success: false, message: 'Acceso denegado: Se requiere rol de Super Administrador' });
     return false;
   }
   return true;
+}
+
+function requireAnyAdmin(req, res) {
+  if (!isAnyAdmin(req)) {
+    res.status(403).json({ success: false, message: 'Acceso denegado: Se requiere rol de administrador o Project Manager' });
+    return false;
+  }
+  return true;
+}
+
+function sanitizeSupportForRole(req, support) {
+  if (!support) return support;
+  const doc = typeof support.toObject === 'function' ? support.toObject() : { ...support };
+  // Regla de negocio: el consultor nunca debe ver límites internos de bolsa de horas (maxHours)
+  if (req.user?.role === 'consultor') {
+    delete doc.maxHours;
+  }
+  return doc;
 }
 
 router.get('/', async (req, res) => {
@@ -50,7 +72,10 @@ router.get('/', async (req, res) => {
     const visibleSupportIds = await getVisibleSupportIds(req);
     const query = visibleSupportIds ? { supportId: { $in: visibleSupportIds } } : {};
     const supports = await Support.find(query);
-    res.json({ success: true, data: supports });
+    const data = req.user?.role === 'consultor'
+      ? supports.map(s => sanitizeSupportForRole(req, s))
+      : supports;
+    res.json({ success: true, data });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -65,21 +90,22 @@ router.get('/:id', async (req, res) => {
 
     const support = await Support.findOne({ supportId: req.params.id });
     if (!support) return res.status(404).json({ success: false, message: 'Soporte no encontrado' });
-    res.json({ success: true, data: support });
+    res.json({ success: true, data: sanitizeSupportForRole(req, support) });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
 });
 
 router.post('/', async (req, res) => {
-  if (!requireAdmin(req, res)) return;
+  if (!requireAnyAdmin(req, res)) return;
 
   try {
-    const data = req.body;
+    const data = { ...req.body };
     
     if (!data.supportId) {
       data.supportId = `SUP${Date.now()}`;
     }
+    data.maxHours = Math.max(0, Number(data.maxHours) || 0);
 
     const support = new Support(data);
     await support.save();
@@ -90,12 +116,17 @@ router.post('/', async (req, res) => {
 });
 
 router.put('/:id', async (req, res) => {
-  if (!requireAdmin(req, res)) return;
+  if (!requireAnyAdmin(req, res)) return;
 
   try {
+    const updates = { ...req.body };
+    if (updates.maxHours !== undefined) {
+      updates.maxHours = Math.max(0, Number(updates.maxHours) || 0);
+    }
+
     const support = await Support.findOneAndUpdate(
       { supportId: req.params.id },
-      req.body,
+      updates,
       { new: true }
     );
 

@@ -7,6 +7,7 @@
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
     <title>Portal Cliente - GRUPO IT ARVIC</title>
+    <script src="../js/consoleGuard.js?v=1"></script>
     
     <!-- Icons & Fonts -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
@@ -15,10 +16,10 @@
     <link rel="shortcut icon" href="../favicon.ico">
     
     <!-- Stylesheets -->
-    <link rel="stylesheet" href="../css/shared.css?v=65">
-    <link rel="stylesheet" href="../css/notifications.css?v=65">
+    <link rel="stylesheet" href="../css/shared.css?v=69">
+    <link rel="stylesheet" href="../css/notifications.css?v=70">
     <link rel="stylesheet" href="../css/account-tabs.css?v=65">
-    <link rel="stylesheet" href="../css/cliente.css?v=65">
+    <link rel="stylesheet" href="../css/cliente.css?v=66">
 
     <!-- Libraries for Export -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
@@ -35,9 +36,6 @@
             }
         })();
     </script>
-
-    <!-- Libraries for Exporting -->
-    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 </head>
 <body class="cliente-layout">
 
@@ -322,7 +320,7 @@
                 </div>
 
                 <!-- Resumen de Proyectos y Últimas Actividades -->
-                <div style="display: grid; grid-template-columns: 1.2fr 1fr; gap: 24px;">
+                <div class="cliente-overview-grid">
                     <div class="cliente-card">
                         <div class="cliente-card-header">
                             <h3 class="cliente-card-title"><i class="fa-solid fa-bars-progress" style="color: #0284c7;"></i> Consumo de Proyectos</h3>
@@ -498,7 +496,7 @@
                             En <strong>GRUPO IT ARVIC</strong> estamos comprometidos con la excelencia y continuidad de sus operaciones tecnológicas. Si requiere solicitar una nueva asignación, bolsa de horas adicional o consultar dudas sobre su facturación, puede contactarnos directamente:
                         </p>
 
-                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 24px 0;">
+                        <div class="cliente-support-grid">
                             <div class="support-channel-card">
                                 <div style="display:flex; align-items:center; gap:10px; margin-bottom:8px; color:#0284c7; font-weight:700;">
                                     <i class="fa-solid fa-envelope" style="font-size:1.2rem;"></i> Correo Electrónico
@@ -676,9 +674,9 @@
     </div>
 
     <!-- Scripts Core -->
-    <script src="../js/databaseMongoDB.js?v=43"></script>
-    <script src="../js/auth.js?v=43"></script>
-    <script src="../js/account-tabs.js?v=43"></script>
-    <script src="cliente.js?v=46"></script>
+    <script src="../js/databaseMongoDB.js?v=53"></script>
+    <script src="../js/auth.js?v=52"></script>
+    <script src="../js/account-tabs.js?v=44"></script>
+    <script src="cliente.js?v=49"></script>
 </body>
 </html>

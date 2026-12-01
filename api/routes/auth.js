@@ -3,41 +3,23 @@ const router = express.Router();
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const User = require('../models/User');
-const { sendPasswordResetEmail, sendAccountActivationEmail } = require('../utils/mailer');
+const {
+  sendPasswordResetEmail,
+  sendAccountActivationEmail,
+  sendPrivacyNoticeAcceptanceEmail
+} = require('../utils/mailer');
+const {
+  PRIVACY_NOTICE_VERSION,
+  getPrivacyNoticeMeta,
+  buildPrivacyNoticeBodyHtml
+} = require('../utils/privacyNotice');
+const { encryptPassword } = require('../utils/passwordVault');
+const { getBaseUrl } = require('../utils/baseUrl');
 const parsedMinPasswordLength = Number.parseInt(process.env.MIN_PASSWORD_LENGTH || '10', 10);
 const MIN_PASSWORD_LENGTH = Number.isFinite(parsedMinPasswordLength) ? parsedMinPasswordLength : 10;
 
 function escapeRegExp(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function getBaseUrl(req) {
-  const host = req.headers['x-forwarded-host'] || req.headers['host'] || 'localhost:3000';
-  const protocol = req.headers['x-forwarded-proto'] || req.protocol || 'http';
-  const referer = req.headers['referer'];
-  const origin = req.headers['origin'];
-
-  if (origin && !origin.includes('undefined') && !origin.includes('null')) {
-    return origin.replace(/\/$/, '');
-  }
-
-  if (referer) {
-    try {
-      const u = new URL(referer);
-      return `${u.protocol}//${u.host}`;
-    } catch (e) {}
-  }
-
-  if (host) {
-    const proto = (host.includes('localhost') || host.includes('127.0.0.1')) ? 'http' : protocol;
-    return `${proto}://${host}`;
-  }
-
-  if (process.env.APP_URL) {
-    return process.env.APP_URL.replace(/\/$/, '');
-  }
-
-  return 'http://localhost:3000';
 }
 
 function hashResetToken(token) {
@@ -70,7 +52,7 @@ router.post('/login', async (req, res) => {
         { userId: { $regex: new RegExp('^' + escapeRegExp(loginIdentifier) + '$', 'i') } },
         { email: loginIdentifier.toLowerCase() }
       ]
-    });
+    }).select('+passwordVault');
 
     console.log('Usuario encontrado:', user ? 'SÍ' : 'NO');
 
@@ -97,6 +79,18 @@ router.post('/login', async (req, res) => {
       });
     }
 
+    // Backfill seguro de bóveda cifrada para usuarios creados antes de esta función
+    if (!user.passwordVault) {
+      try {
+        const encrypted = encryptPassword(String(password));
+        if (encrypted) {
+          await User.updateOne({ _id: user._id }, { $set: { passwordVault: encrypted } });
+        }
+      } catch (vaultErr) {
+        console.warn('⚠️ No se pudo sincronizar passwordVault en login:', vaultErr.message);
+      }
+    }
+
     const jwtSecret = process.env.JWT_SECRET || '7e87715a68d0b18fd296808a354a372c3eb03378e63f9a0b82eab69f493b4f767a7e7a7338c3e0f4a180b2cf44fe78e211769d22f824cec2286a2278621f2316';
     const token = jwt.sign(
       { 
@@ -104,7 +98,8 @@ router.post('/login', async (req, res) => {
         email: user.email,
         role: user.role,
         companyId: user.companyId || null,
-        companyName: user.companyName || null
+        companyName: user.companyName || null,
+        assignedCompanies: Array.isArray(user.assignedCompanies) ? user.assignedCompanies : []
       },
       jwtSecret,
       { expiresIn: '30d' }
@@ -120,7 +115,8 @@ router.post('/login', async (req, res) => {
         email: user.email,
         role: user.role,
         companyId: user.companyId || null,
-        companyName: user.companyName || null
+        companyName: user.companyName || null,
+        assignedCompanies: Array.isArray(user.assignedCompanies) ? user.assignedCompanies : []
       }
     });
   } catch (error) {
@@ -163,7 +159,8 @@ router.get('/validate', async (req, res) => {
         email: user.email,
         role: user.role,
         companyId: user.companyId || null,
-        companyName: user.companyName || null
+        companyName: user.companyName || null,
+        assignedCompanies: Array.isArray(user.assignedCompanies) ? user.assignedCompanies : []
       }
     });
   } catch (error) {
@@ -306,6 +303,25 @@ router.post('/reset-password', async (req, res) => {
 // ACTIVACIÓN DE CUENTA / ONBOARDING
 // ============================================
 
+// GET /api/auth/privacy-notice — Obtener el Aviso de Privacidad Integral oficial (público)
+router.get('/privacy-notice', (req, res) => {
+  try {
+    const portalUrl = getBaseUrl(req);
+    const interactive = req.query.interactive === '1' || req.query.interactive === 'true';
+    const meta = getPrivacyNoticeMeta(portalUrl);
+    const html = buildPrivacyNoticeBodyHtml({ portalUrl, interactive });
+    res.json({
+      success: true,
+      version: meta.version,
+      meta,
+      html
+    });
+  } catch (error) {
+    console.error('Error generando Aviso de Privacidad:', error);
+    res.status(500).json({ success: false, message: 'No se pudo cargar el Aviso de Privacidad.' });
+  }
+});
+
 // GET /api/auth/verify-activation-token/:token
 router.get('/verify-activation-token/:token', async (req, res) => {
   try {
@@ -345,12 +361,19 @@ router.get('/verify-activation-token/:token', async (req, res) => {
 // POST /api/auth/activate-account — Fijar contraseña y activar usuario
 router.post('/activate-account', async (req, res) => {
   try {
-    const { token, password, name, phone } = req.body;
+    const { token, password, name, phone, privacyAccepted, privacyConsents } = req.body;
 
     if (!token || !password) {
       return res.status(400).json({
         success: false,
         message: 'Token y contraseña son requeridos'
+      });
+    }
+
+    if (privacyAccepted !== true) {
+      return res.status(400).json({
+        success: false,
+        message: 'Es obligatorio aceptar el Aviso de Privacidad Integral para activar tu cuenta.'
       });
     }
 
@@ -374,7 +397,19 @@ router.post('/activate-account', async (req, res) => {
       });
     }
 
-    // Activar usuario
+    const acceptedAt = new Date();
+    const forwardedFor = req.headers['x-forwarded-for'];
+    const clientIp = (typeof forwardedFor === 'string' && forwardedFor.split(',')[0].trim())
+      || req.ip
+      || (req.socket && req.socket.remoteAddress)
+      || null;
+    const normalizedConsents = {
+      shareWithProspects: Boolean(privacyConsents && privacyConsents.shareWithProspects),
+      keepForFutureProjects: Boolean(privacyConsents && privacyConsents.keepForFutureProjects),
+      receiveCommunications: Boolean(privacyConsents && privacyConsents.receiveCommunications)
+    };
+
+    // Activar usuario y registrar aceptación del Aviso de Privacidad Integral
     user.password = password;
     user.isActivated = true;
     user.isActive = true;
@@ -382,11 +417,38 @@ router.post('/activate-account', async (req, res) => {
     user.activationExpires = null;
     if (name && name.trim()) user.name = name.trim();
     if (phone && phone.trim()) user.phone = phone.trim();
-    user.updatedAt = new Date();
+    user.privacyAcceptance = {
+      accepted: true,
+      version: PRIVACY_NOTICE_VERSION,
+      acceptedAt,
+      ipAddress: clientIp,
+      userAgent: req.headers['user-agent'] || null,
+      shareWithProspects: normalizedConsents.shareWithProspects,
+      keepForFutureProjects: normalizedConsents.keepForFutureProjects,
+      receiveCommunications: normalizedConsents.receiveCommunications
+    };
+    user.updatedAt = acceptedAt;
 
     await user.save();
 
     console.log(`✅ Cuenta activada exitosamente para ${user.email} (${user.role})`);
+
+    // Enviar el correo con el Aviso de Privacidad Integral completo + PDF adjunto antes de responder
+    // (await es obligatorio en Vercel Serverless para que no se corte el envío al cerrar la respuesta)
+    const portalUrl = getBaseUrl(req);
+    try {
+      await sendPrivacyNoticeAcceptanceEmail({
+        toEmail: user.email,
+        userName: user.name,
+        role: user.role,
+        acceptedAt,
+        portalUrl,
+        ipAddress: clientIp,
+        privacyConsents: normalizedConsents
+      });
+    } catch (mailErr) {
+      console.error('⚠️ Error enviando correo de Aviso de Privacidad tras activación:', mailErr.message);
+    }
 
     // Generar JWT para login directo
     const jwtSecret = process.env.JWT_SECRET || '7e87715a68d0b18fd296808a354a372c3eb03378e63f9a0b82eab69f493b4f767a7e7a7338c3e0f4a180b2cf44fe78e211769d22f824cec2286a2278621f2316';
@@ -396,7 +458,8 @@ router.post('/activate-account', async (req, res) => {
         email: user.email,
         role: user.role,
         companyId: user.companyId || null,
-        companyName: user.companyName || null
+        companyName: user.companyName || null,
+        assignedCompanies: Array.isArray(user.assignedCompanies) ? user.assignedCompanies : []
       },
       jwtSecret,
       { expiresIn: '30d' }
@@ -413,6 +476,7 @@ router.post('/activate-account', async (req, res) => {
         role: user.role,
         companyId: user.companyId || null,
         companyName: user.companyName || null,
+        assignedCompanies: Array.isArray(user.assignedCompanies) ? user.assignedCompanies : [],
         profilePhoto: user.profilePhoto || null
       }
     });

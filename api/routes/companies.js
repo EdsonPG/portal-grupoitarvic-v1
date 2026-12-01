@@ -6,15 +6,20 @@ const Expediente = require('../models/Expediente');
 const Assignment = require('../models/Assignment');
 const ProjectAssignment = require('../models/ProjectAssignment');
 const TaskAssignment = require('../models/TaskAssignment');
+const { isSuperAdmin, isOperationalAdmin, getAssignedCompanyIds } = require('../utils/roleScope');
 
 
 
 function isAdmin(req) {
-  return req.user?.role === 'admin';
+  return isSuperAdmin(req);
 }
 
 async function getVisibleCompanyIds(req) {
   if (isAdmin(req)) return null;
+
+  if (isOperationalAdmin(req)) {
+    return await getAssignedCompanyIds(req);
+  }
 
   if (req.user?.role === 'cliente') {
     return req.user.companyId ? [req.user.companyId] : [];

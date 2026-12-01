@@ -67,7 +67,7 @@ class ChatWidget {
         if (!document.querySelector('link[href*="chat.css"]')) {
             const link = document.createElement('link');
             link.rel = 'stylesheet';
-            link.href = '../css/chat.css';
+            link.href = '../css/chat.css?v=70';
             document.head.appendChild(link);
         }
 
@@ -124,13 +124,18 @@ class ChatWidget {
                                 <span class="chat-header-status" id="chatHeaderStatus"></span>
                             </div>
                         </div>
-                        <div class="chat-header-actions" id="chatHeaderActions" style="display:none; gap:10px; margin-left:auto; margin-right:15px;">
+                        <div class="chat-header-actions" id="chatHeaderActions" style="display:none; gap:8px; margin-left:auto; margin-right:12px;">
                             <button class="chat-call-btn" id="chatVoiceCallBtn" title="Iniciar llamada de voz"><i class="fa-solid fa-phone"></i></button>
                             <button class="chat-call-btn" id="chatVideoCallBtn" title="Iniciar videollamada"><i class="fa-solid fa-video"></i></button>
                         </div>
-                        <button class="chat-close-btn" id="chatCloseBtn" title="Cerrar">
-                            <i class="fa-solid fa-xmark"></i>
-                        </button>
+                        <div class="chat-header-controls">
+                            <button class="chat-minimize-btn" id="chatMinimizeBtn" title="Minimizar">
+                                <i class="fa-solid fa-minus"></i>
+                            </button>
+                            <button class="chat-close-btn" id="chatCloseBtn" title="Cerrar">
+                                <i class="fa-solid fa-xmark"></i>
+                            </button>
+                        </div>
                     </div>
                     <div class="chat-messages-area" id="chatMessagesArea">
                         <div class="chat-empty-state">
@@ -156,13 +161,15 @@ class ChatWidget {
                     </div>
                     <div class="chat-input-bar" id="chatInputBar" style="display:none;">
                         <input type="file" id="chatFileInput" style="display:none;" />
-                        <button class="chat-input-action" id="chatAttachBtn" title="Adjuntar archivo">
-                            <i class="fa-solid fa-paperclip"></i>
-                        </button>
-                        <button class="chat-input-action" id="chatEmojiBtn" title="Emojis">
-                            <i class="fa-solid fa-face-smile"></i>
-                        </button>
-                        <input type="text" class="chat-text-input" id="chatTextInput" placeholder="Escribe un mensaje..." />
+                        <div class="chat-input-pill-wrapper">
+                            <input type="text" class="chat-text-input" id="chatTextInput" placeholder="Escribe un mensaje aquí..." />
+                            <button class="chat-input-action" id="chatEmojiBtn" title="Emojis" style="display:none;">
+                                <i class="fa-solid fa-face-smile"></i>
+                            </button>
+                            <button class="chat-input-action" id="chatAttachBtn" title="Adjuntar archivo">
+                                <i class="fa-solid fa-paperclip"></i>
+                            </button>
+                        </div>
                         <button class="chat-send-btn" id="chatSendBtn" title="Enviar">
                             <i class="fa-solid fa-paper-plane"></i>
                         </button>
@@ -180,6 +187,7 @@ class ChatWidget {
         this.inputBar = this.container.querySelector('#chatInputBar');
         this.sendBtn = this.container.querySelector('#chatSendBtn');
         this.closeBtn = this.container.querySelector('#chatCloseBtn');
+        this.minimizeBtn = this.container.querySelector('#chatMinimizeBtn');
         this.searchInput = this.container.querySelector('#chatSearchInput');
         this.headerName = this.container.querySelector('#chatHeaderName');
         this.headerStatus = this.container.querySelector('#chatHeaderStatus');
@@ -211,6 +219,9 @@ class ChatWidget {
         this.input.addEventListener('keypress', (e) => { if (e.key === 'Enter') this.sendMessage(); });
         this.input.addEventListener('input', () => this.emitTyping());
         this.closeBtn.addEventListener('click', () => this.toggleChat(false));
+        if (this.minimizeBtn) {
+            this.minimizeBtn.addEventListener('click', () => this.toggleChat(false));
+        }
         this.overlay.addEventListener('click', () => this.toggleChat(false));
         this.searchInput.addEventListener('input', (e) => this.filterContacts(e.target.value));
         
@@ -852,19 +863,23 @@ class ChatWidget {
     // ========================================
     async selectContact(user) {
         this.currentContextId = user.userId;
+        this.currentContact = user;
         this.headerName.textContent = user.name;
-        this.headerStatus.textContent = user.role === 'admin' ? 'Administrador' : 'Consultor';
+        const st = this.contactsStatuses[user.userId] || 'online';
+        const stText = st === 'online' ? 'En línea' : st === 'away' ? 'Ausente' : 'Desconectado';
+        this.headerStatus.textContent = stText;
+        this.headerStatus.className = `chat-header-status status-${st}`;
         this.inputBar.style.display = 'flex';
         this.typingIndicator.style.display = 'none';
         
         // Show Call actions
         this.headerActions.style.display = 'flex';
 
-        // Update avatar
+        // Update avatar with presence dot
         if (user.profilePhoto) {
-            this.headerAvatar.innerHTML = `<img src="${user.profilePhoto}" alt="${user.name}" />`;
+            this.headerAvatar.innerHTML = `<img src="${user.profilePhoto}" alt="${user.name}" /><span class="chat-header-dot status-${st}"></span>`;
         } else {
-            this.headerAvatar.innerHTML = `<span class="avatar-initial">${(user.name || '?')[0].toUpperCase()}</span>`;
+            this.headerAvatar.innerHTML = `<span class="avatar-initial">${(user.name || '?')[0].toUpperCase()}</span><span class="chat-header-dot status-${st}"></span>`;
         }
 
         // Active state
@@ -1049,6 +1064,8 @@ class ChatWidget {
             const statusText = status === 'online' ? 'En línea' : status === 'away' ? 'Ausente' : 'Desconectado';
             this.headerStatus.textContent = statusText;
             this.headerStatus.className = `chat-header-status status-${status}`;
+            const dot = this.headerAvatar.querySelector('.chat-header-dot');
+            if (dot) dot.className = `chat-header-dot status-${status}`;
         }
     }
 
@@ -1328,12 +1345,33 @@ class ChatWidget {
             ? `<button class="msg-delete-btn" onclick="window.chatWidget.deleteMessage('${msg._id}')" title="Eliminar para todos"><i class="fa-solid fa-trash-can"></i></button>`
             : '';
 
+        let avatarHtml = '';
+        if (!isMe) {
+            const senderUser = (this.contacts && this.contacts.find(c => c.userId === msg.senderId)) || this.currentContact;
+            const senderPhoto = senderUser ? senderUser.profilePhoto : null;
+            const senderName = senderUser ? (senderUser.name || senderUser.userId) : '';
+            const senderInitial = senderName ? senderName[0].toUpperCase() : 'U';
+            const senderStatus = this.contactsStatuses[msg.senderId] || 'online';
+
+            avatarHtml = `
+                <div class="msg-sender-avatar-wrap">
+                    <div class="msg-sender-avatar">
+                        ${senderPhoto ? `<img src="${senderPhoto}" alt="${senderName}" />` : `<span class="avatar-initial">${senderInitial}</span>`}
+                    </div>
+                    <div class="msg-sender-dot ${senderStatus}"></div>
+                </div>
+            `;
+        }
+
         div.innerHTML = `
-            ${content}
-            <div class="msg-meta">
-                ${deleteBtn}
-                <span class="msg-time">${time}</span>
-                ${readStatus}
+            ${avatarHtml}
+            <div class="msg-bubble-content">
+                ${content}
+                <div class="msg-meta">
+                    ${deleteBtn}
+                    <span class="msg-time">${time}</span>
+                    ${readStatus}
+                </div>
             </div>
         `;
         this.messagesArea.appendChild(div);
@@ -1493,11 +1531,55 @@ class ChatWidget {
         this.callModal.style.display = 'none';
     }
 
+    async openChatWithUser(userId) {
+        this.toggleChat(true);
+        if (!userId) return;
+        try {
+            if (!Array.isArray(this.contacts) || this.contacts.length === 0) {
+                await this.loadContacts();
+            }
+            const targetId = String(userId).trim();
+            let targetUser = (this.contacts || []).find(c =>
+                String(c.userId || '').toLowerCase() === targetId.toLowerCase()
+            );
+            if (!targetUser) {
+                await this.loadContacts();
+                targetUser = (this.contacts || []).find(c =>
+                    String(c.userId || '').toLowerCase() === targetId.toLowerCase()
+                );
+            }
+            if (!targetUser) {
+                const cached = window.PortalDB?.cache?.users?.[targetId] ||
+                    Object.values(window.PortalDB?.cache?.users || {}).find(u =>
+                        String(u.userId || '').toLowerCase() === targetId.toLowerCase()
+                    );
+                targetUser = cached || { userId: targetId, name: targetId };
+            }
+            await this.selectContact(targetUser);
+        } catch (err) {
+            console.error('Error abriendo conversación de chat:', err);
+        }
+    }
+
     toggleChat(show) {
         this.isOpen = show;
         this.container.classList.toggle('active', show);
+        document.querySelectorAll('button[title="Chat"]').forEach(btn => {
+            btn.classList.toggle('active', show);
+        });
         
         if (show) {
+            // Cerrar paneles desplegables abiertos (Notificaciones / Ayuda) para evitar solapamientos
+            const notifPanel = document.getElementById('notificationsPanel') || document.getElementById('notifPanel');
+            if (notifPanel && notifPanel.classList.contains('active')) {
+                notifPanel.classList.remove('active');
+                document.querySelector('.nav-action-btn[title="Notificaciones"]')?.classList.remove('active');
+            }
+            const helpPanel = document.getElementById('helpPanel');
+            if (helpPanel && helpPanel.classList.contains('active')) {
+                helpPanel.classList.remove('active');
+                document.querySelector('.nav-action-btn[title="Ayuda"]')?.classList.remove('active');
+            }
             this.container.style.visibility = 'visible';
             this.container.style.opacity = '1';
             this.loadContacts();

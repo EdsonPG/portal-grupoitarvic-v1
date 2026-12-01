@@ -7,7 +7,7 @@ router.use((req, res, next) => {
     return res.status(401).json({ success: false, message: 'Usuario no autenticado' });
   }
 
-  if (req.user.role !== 'admin') {
+  if (req.user.role !== 'admin' && req.user.role !== 'admin_operativo') {
     return res.status(403).json({
       success: false,
       message: 'Acceso denegado: Se requiere rol de administrador'
@@ -20,6 +20,14 @@ router.use((req, res, next) => {
 // GET all generated reports
 router.get('/', async (req, res) => {
   try {
+    if (req.user.role === 'admin_operativo') {
+      // Solo sus propios reportes de actividades sin montos
+      const reports = await GeneratedReport.find({
+        reportType: { $in: ['actividades', 'reporte-actividades'] },
+        generatedBy: req.user.name || req.user.userId
+      }).select('-totalAmount');
+      return res.json({ success: true, data: reports });
+    }
     const reports = await GeneratedReport.find();
     res.json({ success: true, data: reports });
   } catch (error) {
@@ -31,10 +39,23 @@ router.get('/', async (req, res) => {
 // POST save generated report
 router.post('/', async (req, res) => {
   try {
-    const reportData = req.body;
+    const reportData = { ...req.body };
+
+    if (req.user.role === 'admin_operativo') {
+      if (!['actividades', 'reporte-actividades'].includes(reportData.reportType)) {
+        return res.status(403).json({
+          success: false,
+          message: 'El Administrador Operativo solo puede generar reportes de actividades sin montos.'
+        });
+      }
+      reportData.totalAmount = 0;
+    }
     
     if (!reportData.reportId) {
       reportData.reportId = `excel_${Date.now()}`;
+    }
+    if (!reportData.generatedBy || !String(reportData.generatedBy).trim()) {
+      reportData.generatedBy = req.user.name || req.user.userId || 'Administrador';
     }
     
     const report = new GeneratedReport(reportData);

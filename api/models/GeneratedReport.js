@@ -16,7 +16,7 @@ const generatedReportSchema = new mongoose.Schema({
   },
   generatedBy: {
     type: String,
-    default: 'Hector Perez'
+    default: 'Administrador'
   },
   dateRange: {
     type: String,

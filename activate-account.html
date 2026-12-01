@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Portal ARVIC - Activar Cuenta y Onboarding</title>
+    <script src="js/consoleGuard.js?v=1"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <link rel="stylesheet" href="css/shared.css?v=31">
     <link rel="stylesheet" href="css/login.css?v=31">
@@ -35,14 +36,23 @@
             align-items: flex-start;
             gap: 10px;
             margin: 16px 0 20px 0;
+            padding: 8px 10px;
+            border-radius: 8px;
+            border: 1px solid transparent;
             font-size: 0.85rem;
             color: #475569;
             text-align: left;
             cursor: pointer;
+            transition: border-color 0.2s ease, background-color 0.2s ease;
+        }
+        .terms-checkbox.terms-error {
+            border-color: #ef4444;
+            background: #fef2f2;
         }
         .terms-checkbox input {
             margin-top: 3px;
             cursor: pointer;
+            accent-color: #0284c7;
         }
         .password-input-wrapper {
             position: relative !important;
@@ -79,6 +89,110 @@
         }
         .toggle-password-btn i {
             pointer-events: none;
+        }
+        .privacy-link-btn {
+            background: none;
+            border: none;
+            padding: 0;
+            color: #0284c7;
+            font-weight: 600;
+            text-decoration: underline;
+            cursor: pointer;
+            font-size: inherit;
+            font-family: inherit;
+        }
+        .privacy-link-btn:hover {
+            color: #0369a1;
+        }
+        .privacy-modal-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(15, 23, 42, 0.65);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            z-index: 9999;
+            backdrop-filter: blur(2px);
+        }
+        .privacy-modal-overlay.open {
+            display: flex;
+        }
+        .privacy-modal-card {
+            background: #ffffff;
+            border-radius: 12px;
+            width: 100%;
+            max-width: 760px;
+            max-height: 88vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            box-shadow: 0 24px 60px rgba(15, 23, 42, 0.35);
+            border: 1px solid #cbd5e1;
+        }
+        .privacy-modal-header {
+            background: #0f172a;
+            color: #ffffff;
+            padding: 16px 22px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            border-bottom: 3px solid #0284c7;
+        }
+        .privacy-modal-header h3 {
+            margin: 0;
+            font-size: 1rem;
+            font-weight: 700;
+        }
+        .privacy-modal-close {
+            background: transparent;
+            border: none;
+            color: #cbd5e1;
+            font-size: 1.25rem;
+            cursor: pointer;
+            padding: 4px 8px;
+            line-height: 1;
+        }
+        .privacy-modal-close:hover {
+            color: #ffffff;
+        }
+        .privacy-modal-body {
+            padding: 20px 24px;
+            overflow-y: auto;
+            flex: 1;
+            text-align: left;
+        }
+        .privacy-modal-footer {
+            padding: 14px 22px;
+            background: #f8fafc;
+            border-top: 1px solid #e2e8f0;
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 10px;
+        }
+        .privacy-btn-secondary {
+            background: #ffffff;
+            border: 1px solid #cbd5e1;
+            color: #334155;
+            padding: 9px 16px;
+            border-radius: 8px;
+            font-size: 0.85rem;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .privacy-btn-primary {
+            background: #0284c7;
+            border: none;
+            color: #ffffff;
+            padding: 9px 18px;
+            border-radius: 8px;
+            font-size: 0.85rem;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .privacy-btn-primary:hover {
+            background: #0369a1;
         }
     </style>
 </head>
@@ -154,9 +268,13 @@
                 <span class="strength-text" id="strengthText">Seguridad de la contraseña</span>
             </div>
 
-            <label class="terms-checkbox">
-                <input type="checkbox" id="termsCheck" required>
-                <span>Acepto el Aviso de Privacidad y el uso de mis datos para la gestión operativa y fiscal en Portal ARVIC.</span>
+            <label class="terms-checkbox" id="termsCheckWrapper">
+                <input type="checkbox" id="termsCheck">
+                <span>
+                    He leído y acepto el
+                    <button type="button" class="privacy-link-btn" id="openPrivacyNoticeBtn">Aviso de Privacidad Integral</button>
+                    y los términos y condiciones para la gestión operativa y fiscal en Portal ARVIC.
+                </span>
             </label>
 
             <button type="submit" class="login-btn" id="activateBtn">
@@ -185,7 +303,7 @@
             </div>
             <h3 style="color: #0f172a; margin-bottom: 6px; font-size: 1.2rem;">¡Cuenta Activada con Éxito!</h3>
             <p class="success-subtext" style="color: #64748b; font-size: 0.9rem; margin-bottom: 20px;">
-                Redirigiendo a tu espacio de trabajo para completar tu perfil...
+                Te enviamos a tu correo la constancia de aceptación con el Aviso de Privacidad Integral (y su copia en PDF). Redirigiendo a tu espacio de trabajo...
             </p>
             <a id="successDashboardLink" href="/" class="login-btn" style="display: inline-block; text-decoration: none; text-align: center;">
                 <i class="fas fa-arrow-right"></i> Entrar al Portal
@@ -193,7 +311,27 @@
         </div>
     </div>
 
-    <script src="js/activate-account.js?v=35"></script>
+    <!-- Modal de lectura del Aviso de Privacidad Integral -->
+    <div id="privacyNoticeModal" class="privacy-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="privacyModalTitle">
+        <div class="privacy-modal-card">
+            <div class="privacy-modal-header">
+                <h3 id="privacyModalTitle"><i class="fas fa-shield-alt" style="margin-right: 8px; color: #38bdf8;"></i>Aviso de Privacidad Integral</h3>
+                <button type="button" class="privacy-modal-close" id="closePrivacyModalBtn" aria-label="Cerrar">&times;</button>
+            </div>
+            <div class="privacy-modal-body" id="privacyNoticeModalBody">
+                <div style="text-align: center; padding: 30px; color: #64748b;">
+                    <i class="fas fa-circle-notch fa-spin fa-lg" style="color: #0284c7;"></i>
+                    <p style="margin-top: 10px; font-size: 0.9rem;">Cargando Aviso de Privacidad Integral...</p>
+                </div>
+            </div>
+            <div class="privacy-modal-footer">
+                <button type="button" class="privacy-btn-secondary" id="closePrivacyModalFooterBtn">Cerrar</button>
+                <button type="button" class="privacy-btn-primary" id="acceptPrivacyModalBtn">He leído y acepto</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="js/activate-account.js?v=40"></script>
 
 </body>
 </html>

@@ -636,7 +636,11 @@ document.addEventListener('DOMContentLoaded', function() {
             if (emailEl) emailEl.textContent = user.email || '';
 
             const roleEl = document.getElementById('settingsUserRole');
-            if (roleEl) roleEl.textContent = user.role === 'admin' ? 'Administrador' : 'Consultor';
+            if (roleEl) {
+                roleEl.textContent = user.role === 'admin'
+                    ? 'Super Administrador'
+                    : (user.role === 'admin_operativo' ? 'Project Manager' : (user.role === 'cliente' ? 'Cliente' : 'Consultor'));
+            }
         }
     }, 500);
 });

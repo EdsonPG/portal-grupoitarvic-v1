@@ -1,4 +1,12 @@
 const nodemailer = require('nodemailer');
+const {
+  PRIVACY_NOTICE_VERSION,
+  getPrivacyNoticeMeta,
+  formatMexicoDateTime,
+  buildPrivacyNoticeBodyHtml,
+  buildPrivacyNoticePlainText,
+  generatePrivacyNoticePdfBuffer
+} = require('./privacyNotice');
 
 // Crear transporter de Gmail con configuración optimizada para entrega
 const transporter = nodemailer.createTransport({
@@ -189,7 +197,13 @@ async function sendSupportEmail(fromUser, userEmail, message) {
 async function sendAccountActivationEmail(toEmail, activationUrl, userName, role = 'consultor') {
   const currentYear = new Date().getFullYear();
   const senderEmail = process.env.EMAIL_USER || 'hecmanloans@gmail.com';
-  const roleName = role === 'cliente' ? 'Cliente' : role === 'admin' ? 'Administrador' : 'Consultor';
+  const roleName = role === 'cliente'
+    ? 'Cliente'
+    : role === 'admin'
+      ? 'Administrador'
+      : role === 'admin_operativo'
+        ? 'Project Manager'
+        : 'Consultor';
   
   const mailOptions = {
     from: `"Grupo IT ARVIC" <${senderEmail}>`,
@@ -545,10 +559,198 @@ async function sendContractSignedNotificationToAdmin({ signerName, signerRole, d
   }
 }
 
+/**
+ * Envía el correo de constancia con el Aviso de Privacidad Integral completo (HTML + texto + adjunto PDF)
+ * inmediatamente después de que el usuario acepta los términos y activa su cuenta.
+ */
+async function sendPrivacyNoticeAcceptanceEmail({
+  toEmail,
+  userName,
+  role = 'consultor',
+  acceptedAt = new Date(),
+  portalUrl = null,
+  ipAddress = null,
+  privacyConsents = {}
+}) {
+  try {
+    if (!toEmail) return null;
+
+    const currentYear = new Date().getFullYear();
+    const senderEmail = process.env.EMAIL_USER || 'hecmanloans@gmail.com';
+    const meta = getPrivacyNoticeMeta(portalUrl);
+    const acceptedFormatted = formatMexicoDateTime(acceptedAt);
+    const roleName = role === 'cliente'
+      ? 'Cliente'
+      : role === 'admin'
+        ? 'Administrador'
+        : role === 'admin_operativo'
+          ? 'Project Manager'
+          : 'Consultor Colaborador';
+
+    const consents = {
+      shareWithProspects: Boolean(privacyConsents && privacyConsents.shareWithProspects),
+      keepForFutureProjects: Boolean(privacyConsents && privacyConsents.keepForFutureProjects),
+      receiveCommunications: Boolean(privacyConsents && privacyConsents.receiveCommunications)
+    };
+
+    const noticeHtml = buildPrivacyNoticeBodyHtml({
+      portalUrl: meta.portalUrl,
+      userName,
+      acceptedAt,
+      ipAddress,
+      privacyConsents: consents
+    });
+
+    const noticePlainText = buildPrivacyNoticePlainText({
+      portalUrl: meta.portalUrl,
+      userName,
+      acceptedAt,
+      ipAddress,
+      privacyConsents: consents
+    });
+
+    const attachments = [];
+    try {
+      const pdfBuffer = await generatePrivacyNoticePdfBuffer({
+        portalUrl: meta.portalUrl,
+        userName,
+        acceptedAt,
+        ipAddress,
+        privacyConsents: consents
+      });
+      if (pdfBuffer && pdfBuffer.length > 0) {
+        attachments.push({
+          filename: `Aviso_de_Privacidad_Integral_ARVIC_v${PRIVACY_NOTICE_VERSION}.pdf`,
+          content: pdfBuffer,
+          contentType: 'application/pdf'
+        });
+      }
+    } catch (pdfErr) {
+      console.error('⚠️ No se pudo adjuntar el PDF del Aviso de Privacidad (se enviará en el cuerpo):', pdfErr.message);
+    }
+
+    const safeUserName = String(userName || 'Usuario')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+
+    const mailOptions = {
+      from: `"Grupo IT ARVIC - Privacidad" <${senderEmail}>`,
+      to: toEmail,
+      replyTo: meta.privacyEmail || senderEmail,
+      subject: `Aviso de Privacidad Integral y Constancia de Aceptación (v${meta.version}) - ${meta.portalName}`,
+      text: [
+        `Hola ${userName || 'Usuario'},`,
+        '',
+        `Confirmamos que tu cuenta en ${meta.portalName} ha sido activada y quedó registrada tu aceptación del Aviso de Privacidad Integral (Versión ${meta.version}).`,
+        '',
+        `Titular: ${userName || 'Usuario'} (${toEmail})`,
+        `Perfil: ${roleName}`,
+        `Fecha de aceptación: ${acceptedFormatted}`,
+        `Finalidades necesarias (incluyendo datos financieros/patrimoniales): Aceptado`,
+        `Compartir perfil con prospectos de Arvic: ${consents.shareWithProspects ? 'Sí acepto' : 'No acepto'}`,
+        `Conservar perfil para proyectos futuros: ${consents.keepForFutureProjects ? 'Sí acepto' : 'No acepto'}`,
+        `Recibir comunicados, encuestas y capacitación: ${consents.receiveCommunications ? 'Sí acepto' : 'No acepto'}`,
+        '',
+        'A continuación encontrarás el contenido íntegro del Aviso de Privacidad Integral (también adjunto en formato PDF para tu resguardo):',
+        '========================================================================',
+        '',
+        noticePlainText,
+        '',
+        '========================================================================',
+        `© ${currentYear} ${meta.legalName}. Todos los derechos reservados.`
+      ].join('\n'),
+      html: `
+        <!DOCTYPE html>
+        <html lang="es">
+        <head>
+          <meta charset="UTF-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1.0">
+          <title>Aviso de Privacidad Integral - Grupo IT ARVIC</title>
+        </head>
+        <body style="margin: 0; padding: 0; background-color: #f1f5f9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #f1f5f9; padding: 30px 12px;">
+            <tr>
+              <td align="center">
+                <table role="presentation" width="660" cellpadding="0" cellspacing="0" style="max-width: 660px; width: 100%; background-color: #ffffff; border-radius: 10px; overflow: hidden; border: 1px solid #e2e8f0;">
+                  <tr>
+                    <td style="background-color: #0f172a; padding: 26px 32px; text-align: left; border-bottom: 3px solid #0284c7;">
+                      <span style="color: #ffffff; font-size: 18px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase;">
+                        Grupo IT ARVIC
+                      </span>
+                      <p style="color: #94a3b8; font-size: 12px; margin: 4px 0 0 0;">
+                        Constancia de Aceptación y Aviso de Privacidad Integral (v${meta.version})
+                      </p>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style="padding: 28px 32px 20px 32px;">
+                      <p style="color: #334155; font-size: 14px; line-height: 1.6; margin: 0 0 16px 0;">
+                        Hola <strong>${safeUserName}</strong>,<br><br>
+                        Te confirmamos que tu cuenta en <strong>${meta.portalName}</strong> fue activada correctamente y quedó registrada tu aceptación del <strong>Aviso de Privacidad Integral para Consultores Colaboradores (Versión ${meta.version})</strong>.
+                      </p>
+
+                      <div style="background-color: #f0fdf4; border: 1px solid #bbf7d0; border-left: 4px solid #16a34a; border-radius: 6px; padding: 14px 16px; margin: 0 0 22px 0;">
+                        <div style="color: #166534; font-weight: 700; font-size: 13px; margin-bottom: 8px;">
+                          ✓ Resumen de tu Registro de Aceptación
+                        </div>
+                        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size: 12.5px; color: #1e293b; line-height: 1.6;">
+                          <tr><td style="padding: 2px 0; width: 42%; color: #475569;"><strong>Titular:</strong></td><td>${safeUserName} (${toEmail})</td></tr>
+                          <tr><td style="padding: 2px 0; color: #475569;"><strong>Perfil:</strong></td><td>${roleName}</td></tr>
+                          <tr><td style="padding: 2px 0; color: #475569;"><strong>Fecha de aceptación:</strong></td><td>${acceptedFormatted}</td></tr>
+                          <tr><td style="padding: 2px 0; color: #475569;"><strong>Finalidades necesarias:</strong></td><td><strong style="color: #15803d;">Aceptado</strong></td></tr>
+                          <tr><td style="padding: 2px 0; color: #475569;"><strong>Perfil con prospectos:</strong></td><td>${consents.shareWithProspects ? 'Sí acepto' : 'No acepto'}</td></tr>
+                          <tr><td style="padding: 2px 0; color: #475569;"><strong>Perfil proyectos futuros:</strong></td><td>${consents.keepForFutureProjects ? 'Sí acepto' : 'No acepto'}</td></tr>
+                          <tr><td style="padding: 2px 0; color: #475569;"><strong>Comunicados y capacitación:</strong></td><td>${consents.receiveCommunications ? 'Sí acepto' : 'No acepto'}</td></tr>
+                        </table>
+                      </div>
+
+                      <p style="color: #475569; font-size: 12.5px; line-height: 1.5; margin: 0 0 18px 0;">
+                        Para tu resguardo, a continuación se incluye el texto íntegro del Aviso de Privacidad Integral${attachments.length > 0 ? ', además de una copia adjunta en formato PDF' : ''}:
+                      </p>
+
+                      <div style="border: 1px solid #cbd5e1; border-radius: 8px; padding: 20px 22px; background-color: #ffffff;">
+                        ${noticeHtml}
+                      </div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style="background-color: #f8fafc; padding: 18px 32px; text-align: center; border-top: 1px solid #e2e8f0;">
+                      <p style="color: #94a3b8; font-size: 11px; margin: 0; line-height: 1.5;">
+                        © ${currentYear} ${meta.legalName}. Todos los derechos reservados.<br>
+                        Constancia transaccional enviada a ${toEmail}. Para ejercer derechos ARCO o modificar preferencias escribe a ${meta.privacyEmail}.
+                      </p>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+          </table>
+        </body>
+        </html>
+      `,
+      attachments,
+      headers: {
+        'X-Priority': '3',
+        'Importance': 'normal',
+        'Auto-Submitted': 'auto-generated'
+      }
+    };
+
+    const info = await transporter.sendMail(mailOptions);
+    console.log('📧 Email de Aviso de Privacidad Integral enviado a:', toEmail, '| Adjuntos:', attachments.length, '| MessageId:', info.messageId);
+    return info;
+  } catch (err) {
+    console.error('❌ Error enviando email de Aviso de Privacidad Integral:', err.message);
+    return null;
+  }
+}
+
 module.exports = { 
   sendPasswordResetEmail, 
   sendSupportEmail, 
   sendAccountActivationEmail,
+  sendPrivacyNoticeAcceptanceEmail,
   sendReportStatusEmail,
   sendContractPendingSignEmail,
   sendContractSignedNotificationToAdmin

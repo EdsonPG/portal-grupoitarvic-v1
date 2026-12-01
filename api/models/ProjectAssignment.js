@@ -22,6 +22,10 @@ const projectAssignmentSchema = new mongoose.Schema({
     type: String,
     required: true
   },
+  descripcion: {
+    type: String,
+    default: ''
+  },
   tarifaConsultor: {
     type: Number,
     default: 0
@@ -29,6 +33,14 @@ const projectAssignmentSchema = new mongoose.Schema({
   tarifaCliente: {
     type: Number,
     default: 0
+  },
+  needsRateReview: {
+    type: Boolean,
+    default: false
+  },
+  createdBy: {
+    type: String,
+    default: null
   },
   isActive: {
     type: Boolean,

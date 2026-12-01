@@ -7,23 +7,37 @@ const Company = require('../models/Company');
 const Support = require('../models/Support');
 const Module = require('../models/Module');
 const User = require('../models/User');
-const { createAndEmitNotification, notifyCompanyClients } = require('../utils/notificationService');
+const { createAndEmitNotification, notifyCompanyClients, notifyAdmins } = require('../utils/notificationService');
 const { sendContractPendingSignEmail } = require('../utils/mailer');
+const { getBaseUrl } = require('../utils/baseUrl');
+const { isSuperAdmin, isOperationalAdmin, isAnyAdmin, getAssignedCompanyIds } = require('../utils/roleScope');
 
 function isAdmin(req) {
-  return req.user?.role === 'admin';
+  return isSuperAdmin(req);
 }
 
 function requireAdmin(req, res) {
   if (!isAdmin(req)) {
-    res.status(403).json({ success: false, message: 'Acceso denegado: Se requiere rol de administrador' });
+    res.status(403).json({ success: false, message: 'Acceso denegado: Se requiere rol de Super Administrador' });
     return false;
   }
   return true;
 }
 
-function scopeQuery(req, query = {}) {
+function sanitizeAssignmentForRole(req, doc) {
+  if (!doc || isSuperAdmin(req)) return doc;
+  const obj = typeof doc.toObject === 'function' ? doc.toObject() : { ...doc };
+  delete obj.tarifaConsultor;
+  delete obj.tarifaCliente;
+  return obj;
+}
+
+async function scopeQuery(req, query = {}) {
   if (isAdmin(req)) return query;
+  if (isOperationalAdmin(req)) {
+    const companyIds = await getAssignedCompanyIds(req);
+    return { ...query, companyId: { $in: companyIds } };
+  }
   if (req.user?.role === 'cliente') {
     return { ...query, companyId: req.user.companyId };
   }
@@ -33,7 +47,8 @@ function scopeQuery(req, query = {}) {
 // GET todas las asignaciones
 router.get('/', async (req, res) => {
   try {
-    const query = Assignment.find(scopeQuery(req));
+    const scoped = await scopeQuery(req);
+    const query = Assignment.find(scoped);
     if (req.user?.role === 'cliente') {
       query.select('-tarifaConsultor -userId');
     } else if (!isAdmin(req)) {
@@ -51,7 +66,8 @@ router.get('/', async (req, res) => {
 // GET asignación por ID
 router.get('/:id', async (req, res) => {
   try {
-    const query = Assignment.findOne(scopeQuery(req, { assignmentId: req.params.id }));
+    const scoped = await scopeQuery(req, { assignmentId: req.params.id });
+    const query = Assignment.findOne(scoped);
     if (!isAdmin(req)) {
       query.select('-tarifaConsultor -tarifaCliente');
     }
@@ -68,13 +84,37 @@ router.get('/:id', async (req, res) => {
 
 // POST crear asignación de soporte
 router.post('/', async (req, res) => {
-  if (!requireAdmin(req, res)) return;
+  if (!isAnyAdmin(req)) {
+    return res.status(403).json({ success: false, message: 'Acceso denegado: Se requiere rol de administrador o Project Manager' });
+  }
 
   try {
-    console.log('Creando asignación de soporte:', req.body);
+    const payload = { ...req.body };
+    const createdByPM = isOperationalAdmin(req);
+
+    if (createdByPM) {
+      const assignedCompanies = await getAssignedCompanyIds(req);
+      if (!assignedCompanies.includes(payload.companyId)) {
+        return res.status(403).json({ success: false, message: 'Solo puedes crear asignaciones para tus empresas asignadas' });
+      }
+      if (!payload.descripcion || !String(payload.descripcion).trim()) {
+        return res.status(400).json({ success: false, message: 'Debes capturar una descripción de lo que trabajará el consultor' });
+      }
+      payload.descripcion = String(payload.descripcion).trim();
+      // Regla de negocio: el Project Manager nunca captura ni ve tarifas; queda pendiente para Super Admin
+      payload.tarifaConsultor = 0;
+      payload.tarifaCliente = 0;
+      payload.needsRateReview = true;
+    } else {
+      if (payload.descripcion !== undefined) payload.descripcion = String(payload.descripcion || '').trim();
+      payload.needsRateReview = (Number(payload.tarifaCliente) || 0) <= 0 && (Number(payload.tarifaConsultor) || 0) <= 0;
+    }
+    payload.createdBy = req.user.userId || 'admin';
+
+    console.log('Creando asignación de soporte:', { ...payload, tarifaConsultor: '[HIDDEN]', tarifaCliente: '[HIDDEN]' });
     
     // Crear asignación
-    const assignment = new Assignment(req.body);
+    const assignment = new Assignment(payload);
     await assignment.save();
     
     console.log('Asignación creada:', assignment.assignmentId);
@@ -112,11 +152,34 @@ router.post('/', async (req, res) => {
       margenPorcentaje: parseFloat(margenPorcentaje),
       tipo: 'support',
       descripcionTarea: null,
-      isActive: true
+      descripcion: assignment.descripcion || '',
+      isActive: true,
+      needsRateReview: Boolean(assignment.needsRateReview),
+      createdBy: payload.createdBy
     });
     
     await tarifario.save();
     console.log('Tarifario creado:', tarifario.tarifarioId);
+
+    // Si lo creó un Project Manager sin tarifas, notificar al Super Administrador para captura rápida
+    if (createdByPM && assignment.needsRateReview) {
+      (async () => {
+        try {
+          const pmDoc = await User.findOne({ userId: req.user.userId }, 'name').lean();
+          const pmName = pmDoc?.name || req.user.userId || 'Project Manager';
+          const descSnippet = assignment.descripcion ? ` Alcance: "${assignment.descripcion.slice(0, 110)}"` : '';
+          await notifyAdmins({
+            type: 'system',
+            title: 'Asignación Pendiente de Tarifa',
+            message: `${pmName} asignó a ${user?.name || assignment.userId} al soporte "${support?.name || assignment.supportId}" en ${company?.name || assignment.companyId}.${descSnippet} Fija sus tarifas en Tarifario.`,
+            relatedId: assignment.assignmentId,
+            actionUrl: 'tarifario'
+          });
+        } catch (nErr) {
+          console.warn('Error notificando tarifa pendiente:', nErr.message);
+        }
+      })();
+    }
 
     // Disparar notificaciones in-app y correo de asignación de convenio de soporte
     (async () => {
@@ -140,7 +203,8 @@ router.post('/', async (req, res) => {
             toEmail: user.email,
             recipientName: user.name,
             documentTitle: `Convenio Individual de Soporte - ${sName}`,
-            projectName: sName
+            projectName: sName,
+            portalUrl: getBaseUrl(req)
           });
         }
 
@@ -161,8 +225,8 @@ router.post('/', async (req, res) => {
 
     res.status(201).json({ 
       success: true, 
-      message: 'Asignación y tarifario creados exitosamente',
-      data: assignment 
+      message: createdByPM ? 'Asignación creada exitosamente' : 'Asignación y tarifario creados exitosamente',
+      data: sanitizeAssignmentForRole(req, assignment) 
     });
   } catch (error) {
     console.error('Error creando asignación:', error);
@@ -175,22 +239,37 @@ router.post('/', async (req, res) => {
 
 // PUT actualizar asignación
 router.put('/:id', async (req, res) => {
-  if (!requireAdmin(req, res)) return;
+  if (!isAnyAdmin(req)) {
+    return res.status(403).json({ success: false, message: 'Acceso denegado: Se requiere rol de administrador o Project Manager' });
+  }
 
   try {
-    const updates = req.body;
-    
-    console.log('Actualizando asignación:', req.params.id, updates);
+    const existing = await Assignment.findOne({ assignmentId: req.params.id });
+    if (!existing) {
+      return res.status(404).json({ success: false, message: 'Asignación no encontrada' });
+    }
+
+    const updates = { ...req.body };
+    if (isOperationalAdmin(req)) {
+      const assignedCompanies = await getAssignedCompanyIds(req);
+      if (!assignedCompanies.includes(existing.companyId) || (updates.companyId && !assignedCompanies.includes(updates.companyId))) {
+        return res.status(403).json({ success: false, message: 'No tienes permisos para modificar asignaciones de esta empresa' });
+      }
+      // Nunca sobrescribir ni exponer tarifas desde un Project Manager
+      delete updates.tarifaConsultor;
+      delete updates.tarifaCliente;
+      delete updates.needsRateReview;
+    } else if (updates.tarifaConsultor !== undefined || updates.tarifaCliente !== undefined) {
+      const nextCli = updates.tarifaCliente !== undefined ? Number(updates.tarifaCliente) : (existing.tarifaCliente || 0);
+      const nextCon = updates.tarifaConsultor !== undefined ? Number(updates.tarifaConsultor) : (existing.tarifaConsultor || 0);
+      updates.needsRateReview = nextCli <= 0 && nextCon <= 0;
+    }
     
     const assignment = await Assignment.findOneAndUpdate(
       { assignmentId: req.params.id },
       updates,
       { new: true, runValidators: true }
     );
-
-    if (!assignment) {
-      return res.status(404).json({ success: false, message: 'Asignación no encontrada' });
-    }
 
     // ✅ Sincronizar tarifario asociado automáticamente
     const costoConsultor = assignment.tarifaConsultor || 0;
@@ -206,6 +285,7 @@ router.put('/:id', async (req, res) => {
       margen,
       margenPorcentaje,
       isActive: assignment.isActive !== false,
+      needsRateReview: Boolean(assignment.needsRateReview),
       updatedAt: new Date()
     };
     if (updates.moduleId) tarifarioUpdates.moduleId = updates.moduleId;
@@ -221,7 +301,7 @@ router.put('/:id', async (req, res) => {
     res.json({ 
       success: true, 
       message: 'Asignación actualizada exitosamente',
-      data: assignment 
+      data: sanitizeAssignmentForRole(req, assignment) 
     });
   } catch (error) {
     console.error('Error actualizando asignación:', error);

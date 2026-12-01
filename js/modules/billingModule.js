@@ -269,16 +269,27 @@ class BillingModule {
                 const dateStr = this.formatDateSafe(it.date);
                 const badgeClass = it.periodLocked ? 'congelado' : 'conciliado';
                 const badgeText = it.periodLocked ? 'Bloqueado' : (it.billingStatus || 'Pendiente');
+                const isMissingRate = Boolean(it.needsRateReview || (Number(it.rateClient) <= 0 && Number(it.rateConsultant) <= 0));
+                const safeTid = String(it.tarifarioId || (it.assignmentId ? `tarifa_${it.assignmentId}` : '')).replace(/'/g, "\\'");
+                const safeWork = String(it.projectName || it.supportName || 'Asignación').replace(/'/g, "\\'");
+                const safeCons = String(it.consultorNombre || it.consultorId || 'Consultor').replace(/'/g, "\\'");
 
                 return `
-                    <tr>
+                    <tr ${isMissingRate ? 'style="background:#fffbeb;"' : ''}>
                         <td><strong>${dateStr}</strong></td>
                         <td><strong>${it.consultorNombre || it.consultorId}</strong></td>
                         <td>${it.projectName || it.supportName || 'Asignación'}</td>
                         <td><span class="badge" style="background:#e0f2fe; color:#0369a1; padding:3px 8px; border-radius:4px; font-size:0.75rem; font-weight:600; white-space:nowrap;" title="${it.moduleName || it.moduleId}">${it.moduleName || it.moduleId}</span></td>
                         <td style="color:#64748b;"><small style="font-size:0.82rem;">${it.ticket || it.description || '-'}</small></td>
                         <td class="text-right"><strong>${it.hours}</strong></td>
-                        <td class="text-right">$ ${Number(it.rateClient).toFixed(2)}</td>
+                        <td class="text-right">
+                            ${isMissingRate && !it.periodLocked && safeTid ? `
+                                <span style="display:inline-block;color:#b45309;font-weight:700;font-size:0.75rem;">Pendiente</span>
+                                <button type="button" class="btn btn-sm" style="margin-left:4px;background:#d97706;color:#fff;border:none;border-radius:5px;padding:2px 7px;font-size:0.72rem;cursor:pointer;" onclick="window.billingModule.promptQuickFixRate('${safeTid}', '${safeCons}', '${safeWork}')">
+                                    <i class="fa-solid fa-tag"></i> Fijar
+                                </button>
+                            ` : `$ ${Number(it.rateClient).toFixed(2)}`}
+                        </td>
                         <td class="text-right highlight-cell">$ ${Number(it.amountClient).toFixed(2)}</td>
                         <td class="text-right" style="color:#10b981; font-weight:600;">$ ${Number(it.margin).toFixed(2)}</td>
                         <td class="text-center">
@@ -303,6 +314,41 @@ class BillingModule {
         if (elProfit) elProfit.textContent = `$ ${(data.grossMargin || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })} (${data.marginPercentage || 0}%)`;
     }
 
+    async promptQuickFixRate(tarifarioId, consultorName, workName) {
+        const consStr = prompt(`Tarifa Consultor ($/hr) para ${consultorName} — ${workName}:`, '');
+        if (consStr === null) return;
+        const costoConsultor = parseFloat(consStr);
+        if (!Number.isFinite(costoConsultor) || costoConsultor <= 0) {
+            window.NotificationUtils?.error?.('Ingresa una Tarifa Consultor válida mayor a 0.');
+            return;
+        }
+
+        const cliStr = prompt(`Tarifa Cliente ($/hr) para ${consultorName} — ${workName}:`, '');
+        if (cliStr === null) return;
+        const costoCliente = parseFloat(cliStr);
+        if (!Number.isFinite(costoCliente) || costoCliente <= 0) {
+            window.NotificationUtils?.error?.('Ingresa una Tarifa Cliente válida mayor a 0.');
+            return;
+        }
+
+        try {
+            const res = await window.PortalDB.updateTarifario(tarifarioId, {
+                costoConsultor,
+                costoCliente
+            });
+            if (res && res.success) {
+                window.NotificationUtils?.success?.('Tarifa actualizada; recalculando conciliación...');
+                if (typeof window.loadAllData === 'function') await window.loadAllData();
+                await this.generatePreview();
+            } else {
+                window.NotificationUtils?.error?.(res?.message || 'No se pudo actualizar la tarifa');
+            }
+        } catch (err) {
+            console.error('Error fijando tarifa desde Facturación:', err);
+            window.NotificationUtils?.error?.('Error de conexión al guardar la tarifa');
+        }
+    }
+
     /**
      * Modal de Confirmación para Cerrar y Congelar Periodo
      */
@@ -317,10 +363,14 @@ class BillingModule {
             return;
         }
 
+        const pendingRates = Number(this.currentPreview.pendingRateCount) || 0;
         const modal = document.getElementById('billingFreezeModal');
         const desc = document.getElementById('billingFreezeModalDesc');
         if (desc) {
-            desc.innerHTML = `Estás a punto de congelar el periodo para <strong>${this.currentPreview.companyName}</strong> con un total de <strong>${this.currentPreview.totalHours} horas</strong> aprobadas ($ ${(this.currentPreview.totalClient).toLocaleString('es-MX', { minimumFractionDigits: 2 })}).`;
+            const warnHtml = pendingRates > 0
+                ? `<div style="margin-top:10px; padding:8px 10px; border-radius:8px; background:#fffbeb; border:1px solid #fcd34d; color:#92400e; font-size:0.84rem;"><strong><i class="fa-solid fa-triangle-exclamation"></i> Atención:</strong> Hay <strong>${pendingRates} registro(s) con tarifa pendiente ($0.00)</strong>. Te recomendamos fijar sus tarifas con el botón "Fijar" antes de congelar este periodo.</div>`
+                : '';
+            desc.innerHTML = `Estás a punto de congelar el periodo para <strong>${this.currentPreview.companyName}</strong> con un total de <strong>${this.currentPreview.totalHours} horas</strong> aprobadas ($ ${(this.currentPreview.totalClient).toLocaleString('es-MX', { minimumFractionDigits: 2 })}).${warnHtml}`;
         }
 
         if (modal) modal.style.display = 'flex';

@@ -54,14 +54,47 @@ const reportSchema = new mongoose.Schema({
   title: { 
     type: String 
   },
+  ticket: {
+    type: String,
+    default: ''
+  },
+  evidence: [{
+    name: { type: String, default: 'Captura de pantalla' },
+    url: { type: String, required: true },
+    uploadedAt: { type: Date, default: Date.now }
+  }],
   status: {
     type: String,
-    enum: ['Borrador', 'Pendiente', 'Aprobado', 'Rechazado', 'Resubmitted'],
+    enum: ['Borrador', 'Pendiente', 'Validado', 'Aprobado', 'Rechazado', 'Resubmitted'],
     default: 'Borrador'
   },
   feedback: {
     type: String,
     required: false,
+    default: null
+  },
+  preApprovedBy: {
+    type: String,
+    default: null
+  },
+  preApprovedByName: {
+    type: String,
+    default: null
+  },
+  preApprovedAt: {
+    type: Date,
+    default: null
+  },
+  preApprovalNote: {
+    type: String,
+    default: ''
+  },
+  approvedBy: {
+    type: String,
+    default: null
+  },
+  approvedAt: {
+    type: Date,
     default: null
   },
   billingPeriodId: {
@@ -77,6 +110,39 @@ const reportSchema = new mongoose.Schema({
     type: String,
     enum: ['Sin Facturar', 'En Conciliacion', 'Facturado', 'Cerrado'],
     default: 'Sin Facturar'
+  },
+  isOvertime: {
+    type: Boolean,
+    default: false
+  },
+  overtimeHours: {
+    type: Number,
+    default: 0
+  },
+  overtimeStatus: {
+    type: String,
+    enum: ['Ninguna', 'Pendiente Autorización', 'Autorizada Cliente', 'Absorbida Interna', 'Rechazada'],
+    default: 'Ninguna'
+  },
+  overtimeNote: {
+    type: String,
+    default: ''
+  },
+  overtimeResolvedBy: {
+    type: String,
+    default: null
+  },
+  overtimeResolvedAt: {
+    type: Date,
+    default: null
+  },
+  isLateSubmission: {
+    type: Boolean,
+    default: false
+  },
+  isAdditionalSubmission: {
+    type: Boolean,
+    default: false
   },
   createdAt: {
     type: Date,
