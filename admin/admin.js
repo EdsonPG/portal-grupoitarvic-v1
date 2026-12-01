@@ -3708,7 +3708,7 @@ async function loadAllData() {
                     taskAssignments: now, tarifario: now
                 };
                 if (typeof window.PortalDB.reconstructTimesheetsFromReports === 'function') {
-                    window.PortalDB.reconstructTimesheetsFromReports(Object.values(reports || {}));
+                    window.PortalDB.reconstructTimesheetsFromReports(Object.values(reports || {}), { replaceAll: true });
                 }
             }
         } else {

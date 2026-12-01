@@ -257,7 +257,7 @@ class PortalDatabase {
             this.cacheTimestamps.reports = now;
             
             try {
-                this.reconstructTimesheetsFromReports(data.reports);
+                this.reconstructTimesheetsFromReports(data.reports, { replaceAll: true });
             } catch (e) {
                 console.error('Error al reconstruir timesheets desde caché admin:', e);
             }
@@ -355,7 +355,8 @@ class PortalDatabase {
             this.cacheTimestamps.reports = now;
             
             try {
-                this.reconstructTimesheetsFromReports(data.reports);
+                const consultorUserId = data.user?.userId || (JSON.parse(localStorage.getItem('arvic_user') || 'null')?.userId) || null;
+                this.reconstructTimesheetsFromReports(data.reports, { replaceAll: true, scopedUserId: consultorUserId });
             } catch (e) {
                 console.error('Error al reconstruir timesheets desde caché consultor:', e);
             }
@@ -1462,7 +1463,7 @@ class PortalDatabase {
                 });
                 
                 try {
-                    this.reconstructTimesheetsFromReports(result.data);
+                    this.reconstructTimesheetsFromReports(result.data, { replaceAll: true });
                 } catch (e) {
                     console.error('Error reconstructing timesheets in getReports:', e);
                 }
@@ -1487,7 +1488,7 @@ class PortalDatabase {
             const data = await response.json();
             if (data.success && Array.isArray(data.data)) {
                 try {
-                    this.reconstructTimesheetsFromReports(data.data);
+                    this.reconstructTimesheetsFromReports(data.data, { replaceAll: true, scopedUserId: userId });
                 } catch (e) {
                     console.error('Error reconstructing timesheets in getReportsByUser:', e);
                 }
@@ -2590,8 +2591,10 @@ async getTarifario() {
         }
     }
 
-    reconstructTimesheetsFromReports(reportsArray) {
+    reconstructTimesheetsFromReports(reportsArray, options = {}) {
         if (!reportsArray || !Array.isArray(reportsArray)) return;
+        const replaceAll = options.replaceAll !== false;
+        const scopedUserId = options.scopedUserId || null;
 
         // Helper local para decodificar descripción y ticket
         const deserializeDescription = (description, reportTicket = '') => {
@@ -2916,18 +2919,42 @@ async getTarifario() {
             };
         });
 
-        // Limpiar timesheets "borrador" huérfanos: si un usuario ya no tiene
-        // NINGÚN reporte para una semana que antes sí tenía, limpiar sus entries
-        // para que no reaparezcan filas fantasma.
+        // Sincronizar con la verdad de MongoDB: eliminar timesheets fantasma/obsoletos
+        // que ya no tienen ningún reporte en la base de datos (evita datos residuales de localStorage)
         const usersInBatch = new Set(reportsArray.map(r => r.userId));
 
         Object.keys(timesheets).forEach(tsId => {
             const ts = timesheets[tsId];
-            if (!usersInBatch.has(ts.userId)) return; // fuera del alcance de este batch, no tocar
-            
+            if (!ts) {
+                delete timesheets[tsId];
+                return;
+            }
+
             const groupKey = `${ts.userId}_${ts.weekStart}`;
-            if (!groups[groupKey] && ts.status === 'Borrador') {
-                // Ya no hay reportes para esta semana → limpiar entries fantasma
+            if (groups[groupKey]) return; // Existe en MongoDB y acaba de reconstruirse arriba
+
+            if (replaceAll) {
+                // Si el snapshot es de un usuario específico (Consultor), eliminar otros usuarios siempre
+                if (scopedUserId && ts.userId !== scopedUserId) {
+                    delete timesheets[tsId];
+                    return;
+                }
+                // Conservar únicamente borradores locales aún no enviados al servidor del propio consultor
+                const isUnsavedLocalDraft = Boolean(
+                    scopedUserId &&
+                    ts.userId === scopedUserId &&
+                    ts.status === 'Borrador' &&
+                    (!Array.isArray(ts.generatedReportIds) || ts.generatedReportIds.length === 0) &&
+                    Array.isArray(ts.entries) && ts.entries.length > 0
+                );
+                if (!isUnsavedLocalDraft) {
+                    delete timesheets[tsId];
+                }
+                return;
+            }
+
+            if (!usersInBatch.has(ts.userId)) return;
+            if (ts.status === 'Borrador') {
                 ts.entries = [];
                 ts.totalWeekHours = 0;
                 ts.generatedReportIds = [];
