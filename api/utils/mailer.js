@@ -8,18 +8,47 @@ const {
   generatePrivacyNoticePdfBuffer
 } = require('./privacyNotice');
 
-// Crear transporter de Gmail con configuración optimizada para entrega
-const transporter = nodemailer.createTransport({
-  service: 'gmail',
-  auth: {
-    user: process.env.EMAIL_USER,
-    pass: process.env.EMAIL_PASS
-  }
-});
+// Crear transporter de correo:
+// - Si SMTP_HOST está configurado (Brevo, Resend, Google Workspace, Microsoft 365, correo corporativo @grupoitarvic.com), usa SMTP dedicado con SPF/DKIM/DMARC.
+// - Si no, usa Gmail con EMAIL_USER y EMAIL_PASS como respaldo.
+const smtpHost = process.env.SMTP_HOST ? process.env.SMTP_HOST.trim() : '';
+const smtpPort = Number.parseInt(process.env.SMTP_PORT || '587', 10);
+const smtpSecure = process.env.SMTP_SECURE === 'true' || smtpPort === 465;
+
+const transporter = smtpHost
+  ? nodemailer.createTransport({
+      host: smtpHost,
+      port: Number.isFinite(smtpPort) ? smtpPort : 587,
+      secure: smtpSecure,
+      auth: {
+        user: process.env.SMTP_USER || process.env.EMAIL_USER,
+        pass: process.env.SMTP_PASS || process.env.EMAIL_PASS
+      }
+    })
+  : nodemailer.createTransport({
+      service: 'gmail',
+      auth: {
+        user: process.env.EMAIL_USER,
+        pass: process.env.EMAIL_PASS
+      }
+    });
+
+function getSenderEmail() {
+  return (process.env.EMAIL_FROM || process.env.SMTP_USER || process.env.EMAIL_USER || 'hecmanloans@gmail.com').trim();
+}
+
+function escapeMailHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
 // Verificar conexión al iniciar
 transporter.verify()
-  .then(() => console.log('✅ Servidor de email conectado (Gmail)'))
+  .then(() => console.log(`✅ Servidor de email conectado (${smtpHost ? `SMTP: ${smtpHost}` : 'Gmail'})`))
   .catch(err => console.error('❌ Error conectando email:', err.message));
 
 /**
@@ -30,7 +59,7 @@ transporter.verify()
  */
 async function sendPasswordResetEmail(toEmail, resetUrl, userName) {
   const currentYear = new Date().getFullYear();
-  const senderEmail = process.env.EMAIL_USER || 'hecmanloans@gmail.com';
+  const senderEmail = getSenderEmail();
   
   const mailOptions = {
     from: `"Grupo IT ARVIC" <${senderEmail}>`,
@@ -115,12 +144,7 @@ async function sendPasswordResetEmail(toEmail, resetUrl, userName) {
         </table>
       </body>
       </html>
-    `,
-    headers: {
-      'X-Priority': '3',
-      'Importance': 'normal',
-      'Auto-Submitted': 'auto-generated'
-    }
+    `
   };
 
   const info = await transporter.sendMail(mailOptions);
@@ -196,7 +220,7 @@ async function sendSupportEmail(fromUser, userEmail, message) {
  */
 async function sendAccountActivationEmail(toEmail, activationUrl, userName, role = 'consultor') {
   const currentYear = new Date().getFullYear();
-  const senderEmail = process.env.EMAIL_USER || 'hecmanloans@gmail.com';
+  const senderEmail = getSenderEmail();
   const roleName = role === 'cliente'
     ? 'Cliente'
     : role === 'admin'
@@ -204,100 +228,94 @@ async function sendAccountActivationEmail(toEmail, activationUrl, userName, role
       : role === 'admin_operativo'
         ? 'Project Manager'
         : 'Consultor';
-  
+  const cleanName = String(userName || 'Usuario').trim();
+  const safeName = escapeMailHtml(cleanName);
+  const safeRole = escapeMailHtml(roleName);
+  const safeUrl = escapeMailHtml(activationUrl);
+
   const mailOptions = {
     from: `"Grupo IT ARVIC" <${senderEmail}>`,
     to: toEmail,
-    replyTo: senderEmail,
-    subject: `Activación de cuenta - Portal Grupo IT ARVIC`,
-    text: `Hola ${userName},\n\nSe ha creado tu cuenta en el Portal Grupo IT ARVIC con el rol de ${roleName}.\n\nPara activar tu cuenta y configurar tu contraseña personal, por favor ingresa al siguiente enlace seguro:\n${activationUrl}\n\nEste enlace es de uso único. Una vez activada tu cuenta, podrás acceder a tus servicios, captura de horas y expediente digital.\n\nAtentamente,\nGrupo IT ARVIC\nPortal de Gestión Corporativa`,
+    replyTo: process.env.REPLY_TO_EMAIL || senderEmail,
+    subject: `${cleanName}, activa tu cuenta en Portal ARVIC`,
+    text: [
+      `Hola ${cleanName},`,
+      '',
+      `Tu registro en el Portal Grupo IT ARVIC ya está listo con el perfil de ${roleName}.`,
+      '',
+      'Para completar tu acceso y definir tu contraseña personal, abre el siguiente enlace:',
+      activationUrl,
+      '',
+      'Este enlace es personal y de un solo uso. Si tienes alguna duda o no solicitaste este registro, responde a este mismo correo para ayudarte.',
+      '',
+      'Saludos,',
+      'Equipo Grupo IT ARVIC',
+      'José Vasconcelos 200, int. 305, San Pedro Garza García, N.L., México'
+    ].join('\n'),
     html: `
       <!DOCTYPE html>
       <html lang="es">
       <head>
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>Activación de Cuenta</title>
+        <title>Activación de cuenta - Portal ARVIC</title>
       </head>
-      <body style="margin: 0; padding: 0; background-color: #f1f5f9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased;">
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #f1f5f9; padding: 40px 15px;">
+      <body style="margin: 0; padding: 0; background-color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1e293b;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #f8fafc; padding: 28px 14px;">
           <tr>
             <td align="center">
-              <table role="presentation" width="560" cellpadding="0" cellspacing="0" style="background-color: #ffffff; border-radius: 8px; overflow: hidden; border: 1px solid #e2e8f0;">
-                
-                <!-- Encabezado Corporativo -->
+              <table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width: 560px; width: 100%; background-color: #ffffff; border-radius: 8px; border: 1px solid #e2e8f0;">
                 <tr>
-                  <td style="background-color: #0f172a; padding: 28px 36px; text-align: left; border-bottom: 3px solid #0284c7;">
-                    <span style="color: #ffffff; font-size: 18px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase;">
-                      Grupo IT ARVIC
-                    </span>
-                    <p style="color: #94a3b8; font-size: 12px; margin: 4px 0 0 0;">Portal de Servicios y Gestión Corporativa</p>
+                  <td style="padding: 24px 32px 16px 32px; border-bottom: 2px solid #0284c7;">
+                    <div style="color: #0f172a; font-size: 17px; font-weight: 700; letter-spacing: 0.4px;">Grupo IT ARVIC</div>
+                    <div style="color: #64748b; font-size: 12px; margin-top: 2px;">Portal de Gestión y Servicios</div>
                   </td>
                 </tr>
-
-                <!-- Contenido -->
                 <tr>
-                  <td style="padding: 36px 36px 28px 36px;">
-                    <h2 style="color: #1e293b; font-size: 17px; margin: 0 0 16px 0; font-weight: 600;">
-                      Bienvenido al Portal ARVIC
-                    </h2>
-                    
-                    <p style="color: #475569; font-size: 14px; line-height: 1.6; margin: 0 0 16px 0;">
-                      Hola <strong>${userName}</strong>,<br><br>
-                      Se ha generado tu registro en el <strong>Portal Grupo IT ARVIC</strong> con el perfil de <strong>${roleName}</strong>.
+                  <td style="padding: 28px 32px 24px 32px;">
+                    <p style="color: #1e293b; font-size: 15px; line-height: 1.6; margin: 0 0 14px 0;">
+                      Hola <strong>${safeName}</strong>,
                     </p>
-
-                    <p style="color: #475569; font-size: 14px; line-height: 1.6; margin: 0 0 24px 0;">
-                      Para completar el proceso de alta y definir tu contraseña de acceso, haz clic en el siguiente botón:
+                    <p style="color: #334155; font-size: 14px; line-height: 1.6; margin: 0 0 14px 0;">
+                      Tu registro en el <strong>Portal Grupo IT ARVIC</strong> ya está listo con el perfil de <strong>${safeRole}</strong>.
                     </p>
-
-                    <!-- Botón CTA Principal -->
-                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin: 25px 0;">
+                    <p style="color: #334155; font-size: 14px; line-height: 1.6; margin: 0 0 22px 0;">
+                      Para completar tu acceso y definir tu contraseña personal, entra desde el siguiente botón:
+                    </p>
+                    <table role="presentation" cellpadding="0" cellspacing="0" style="margin: 0 0 22px 0;">
                       <tr>
-                        <td align="center">
-                          <a href="${activationUrl}" 
-                             style="display: inline-block; background-color: #0284c7; color: #ffffff; text-decoration: none; padding: 14px 34px; border-radius: 6px; font-size: 14px; font-weight: 600; text-align: center;">
-                            Activar Cuenta y Definir Contraseña
+                        <td style="background-color: #0284c7; border-radius: 6px;">
+                          <a href="${safeUrl}" style="display: inline-block; color: #ffffff; text-decoration: none; padding: 12px 26px; font-size: 14px; font-weight: 600;">
+                            Activar mi cuenta
                           </a>
                         </td>
                       </tr>
                     </table>
-
-                    <p style="color: #64748b; font-size: 12px; line-height: 1.5; margin: 0 0 10px 0;">
-                      Si el botón anterior no responde en tu gestor de correo, copia y pega el siguiente enlace directo en tu navegador:
+                    <p style="color: #64748b; font-size: 12.5px; line-height: 1.5; margin: 0 0 8px 0;">
+                      Si el botón no abre correctamente, copia este enlace en tu navegador:
                     </p>
-                    <p style="word-break: break-all; font-size: 12px; line-height: 1.4; background-color: #f8fafc; padding: 10px 12px; border-radius: 4px; border: 1px solid #e2e8f0; color: #0284c7; margin: 0 0 24px 0;">
-                      ${activationUrl}
+                    <p style="word-break: break-all; font-size: 12px; line-height: 1.45; color: #0284c7; margin: 0 0 20px 0;">
+                      <a href="${safeUrl}" style="color: #0284c7; text-decoration: underline;">${safeUrl}</a>
                     </p>
-
-                    <p style="color: #94a3b8; font-size: 12px; line-height: 1.5; margin: 0; padding-top: 16px; border-top: 1px solid #f1f5f9;">
-                      Este enlace es de un solo uso y exclusivo para la activación inicial de tu cuenta. Si no reconoces este registro, puedes comunicarte con el área de soporte de Grupo IT ARVIC.
+                    <p style="color: #64748b; font-size: 12.5px; line-height: 1.5; margin: 0; padding-top: 14px; border-top: 1px solid #f1f5f9;">
+                      Este enlace es personal y de un solo uso. Si tienes alguna duda o no solicitaste este registro, puedes responder a este mismo correo.
                     </p>
                   </td>
                 </tr>
-
-                <!-- Pie de Página -->
                 <tr>
-                  <td style="background-color: #f8fafc; padding: 20px 36px; text-align: center; border-top: 1px solid #e2e8f0;">
-                    <p style="color: #94a3b8; font-size: 11px; margin: 0; line-height: 1.4;">
-                      © ${currentYear} Grupo IT ARVIC. Todos los derechos reservados.<br>
-                      Mensaje transaccional enviado a ${toEmail} para la activación de usuario.
+                  <td style="background-color: #f8fafc; padding: 16px 32px; border-top: 1px solid #e2e8f0;">
+                    <p style="color: #64748b; font-size: 11px; margin: 0; line-height: 1.5;">
+                      © ${currentYear} Grupo IT ARVIC · José Vasconcelos 200, int. 305, San Pedro Garza García, N.L., México.
                     </p>
                   </td>
                 </tr>
-
               </table>
             </td>
           </tr>
         </table>
       </body>
       </html>
-    `,
-    headers: {
-      'X-Priority': '3',
-      'Importance': 'normal',
-      'Auto-Submitted': 'auto-generated'
-    }
+    `
   };
 
   const info = await transporter.sendMail(mailOptions);
@@ -312,7 +330,7 @@ async function sendReportStatusEmail({ toEmail, userName, status, hours, project
   try {
     if (!toEmail) return null;
     const currentYear = new Date().getFullYear();
-    const senderEmail = process.env.EMAIL_USER || 'hecmanloans@gmail.com';
+    const senderEmail = getSenderEmail();
     const isApproved = status === 'Aprobado';
     const statusColor = isApproved ? '#16a34a' : '#dc2626';
     const statusBg = isApproved ? '#dcfce7' : '#fee2e2';
@@ -406,7 +424,7 @@ async function sendContractPendingSignEmail({ toEmail, recipientName, documentTi
   try {
     if (!toEmail) return null;
     const currentYear = new Date().getFullYear();
-    const senderEmail = process.env.EMAIL_USER || 'hecmanloans@gmail.com';
+    const senderEmail = getSenderEmail();
 
     const mailOptions = {
       from: `"Grupo IT ARVIC - Legal" <${senderEmail}>`,
@@ -498,7 +516,7 @@ async function sendContractSignedNotificationToAdmin({ signerName, signerRole, d
   try {
     const targetEmail = toEmail || process.env.EMAIL_USER || 'hecmanloans@gmail.com';
     const currentYear = new Date().getFullYear();
-    const senderEmail = process.env.EMAIL_USER || 'hecmanloans@gmail.com';
+    const senderEmail = getSenderEmail();
 
     const mailOptions = {
       from: `"Portal ARVIC - Alertas" <${senderEmail}>`,
@@ -576,7 +594,7 @@ async function sendPrivacyNoticeAcceptanceEmail({
     if (!toEmail) return null;
 
     const currentYear = new Date().getFullYear();
-    const senderEmail = process.env.EMAIL_USER || 'hecmanloans@gmail.com';
+    const senderEmail = getSenderEmail();
     const meta = getPrivacyNoticeMeta(portalUrl);
     const acceptedFormatted = formatMexicoDateTime(acceptedAt);
     const roleName = role === 'cliente'
@@ -729,12 +747,7 @@ async function sendPrivacyNoticeAcceptanceEmail({
         </body>
         </html>
       `,
-      attachments,
-      headers: {
-        'X-Priority': '3',
-        'Importance': 'normal',
-        'Auto-Submitted': 'auto-generated'
-      }
+      attachments
     };
 
     const info = await transporter.sendMail(mailOptions);
