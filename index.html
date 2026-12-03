@@ -50,6 +50,57 @@
             </a>
         </div>
 
+        <!-- Formulario de Verificación en 2 Pasos con App Autenticadora / QR (oculto por defecto; activo en producción) -->
+        <div class="forgot-password-form" id="twoFactorForm" style="display: none;">
+            <div class="forgot-form-header">
+                <h3 id="twoFactorTitle"><i class="fas fa-qrcode" style="color:#0284c7;"></i> Verificación en 2 Pasos</h3>
+                <p id="twoFactorSubtitle">Abre tu app autenticadora e ingresa el código de 6 dígitos.</p>
+            </div>
+
+            <!-- Contenedor de Código QR (solo aparece la primera vez para vincular el celular) -->
+            <div id="twoFactorQrSetupBox" style="display:none; background:#f8fafc; border:1px solid #cbd5e1; border-radius:12px; padding:14px; margin-bottom:16px; text-align:center;">
+                <div style="font-size:0.8rem; color:#334155; font-weight:600; margin-bottom:10px;">
+                    1. Escanea este QR con <strong>Google Authenticator</strong> o <strong>Microsoft Authenticator</strong>
+                </div>
+                <img id="twoFactorQrImg" src="" alt="Código QR Autenticador" style="width:196px; height:196px; border-radius:10px; border:1px solid #e2e8f0; background:#ffffff; padding:6px; display:inline-block;">
+                <div style="margin-top:10px; font-size:0.75rem; color:#64748b;">
+                    ¿No puedes escanear? Ingresa esta clave manual:
+                </div>
+                <div style="margin-top:5px; display:flex; align-items:center; justify-content:center; gap:6px; flex-wrap:wrap;">
+                    <code id="twoFactorManualKey" style="background:#e2e8f0; color:#0f172a; padding:5px 9px; border-radius:6px; font-size:0.78rem; font-weight:700; letter-spacing:1px;"></code>
+                    <button type="button" id="copyTwoFactorKeyBtn" title="Copiar clave manual" style="background:#ffffff; border:1px solid #cbd5e1; color:#334155; padding:5px 9px; border-radius:6px; font-size:0.75rem; cursor:pointer;">
+                        <i class="fas fa-copy"></i> Copiar
+                    </button>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label for="twoFactorCodeInput" id="twoFactorCodeLabel">Código de la App Autenticadora (6 dígitos)</label>
+                <input
+                    type="text"
+                    id="twoFactorCodeInput"
+                    inputmode="numeric"
+                    autocomplete="one-time-code"
+                    maxlength="6"
+                    placeholder="000000"
+                    style="text-align:center; font-size:1.55rem; font-weight:700; letter-spacing:10px; font-family:'Courier New', Courier, monospace; padding-left:18px;"
+                    required
+                >
+            </div>
+
+            <button type="button" class="login-btn" id="verifyTwoFactorBtn">
+                <i class="fas fa-check-circle"></i> Verificar y Entrar
+            </button>
+
+            <p id="twoFactorHelpHint" style="margin:12px 0 6px; font-size:0.78rem; color:#64748b; text-align:center; line-height:1.4;">
+                ¿Cambiaste o perdiste tu celular? Solicita al Administrador restablecer tu código QR.
+            </p>
+
+            <a href="#" class="back-to-login-link" id="backFromTwoFactorLink">
+                <i class="fas fa-arrow-left"></i> Volver al inicio de sesión
+            </a>
+        </div>
+
         <!-- Formulario de recuperación (oculto por defecto) -->
         <div class="forgot-password-form" id="forgotPasswordForm" style="display: none;">
             <div class="forgot-form-header">
@@ -72,9 +123,9 @@
         </div>
     </div>
 
-    <script src="js/databaseMongoDB.js?v=55"></script>
+    <script src="js/databaseMongoDB.js?v=60"></script>
     <script src="js/modules/toastSystem.js?v=46"></script>
-    <script src="js/auth.js?v=53"></script>
-    <script src="js/login.js?v=53"></script>
+    <script src="js/auth.js?v=56"></script>
+    <script src="js/login.js?v=56"></script>
 </body>
 </html>

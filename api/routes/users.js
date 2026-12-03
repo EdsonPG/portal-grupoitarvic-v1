@@ -743,4 +743,55 @@ router.put('/:id/change-password', async (req, res) => {
   }
 });
 
+// POST restablecer 2FA (QR) de un usuario — solo Super Administrador
+router.post('/:id/reset-2fa', async (req, res) => {
+  if (!isAdmin(req)) {
+    return res.status(403).json({
+      success: false,
+      message: 'Acceso denegado: Solo el Super Administrador puede restablecer el 2FA'
+    });
+  }
+
+  try {
+    const mongoose = require('mongoose');
+    const query = {
+      $or: [
+        { userId: req.params.id },
+        ...(mongoose.isValidObjectId(req.params.id) ? [{ _id: req.params.id }] : [])
+      ]
+    };
+
+    const user = await User.findOneAndUpdate(
+      query,
+      {
+        $set: {
+          twoFactorEnabled: false,
+          twoFactorSecret: null,
+          twoFactorTempSecret: null,
+          twoFactorAttempts: 0,
+          twoFactorLockedUntil: null,
+          twoFactorLastUsedStep: null,
+          twoFactorEnabledAt: null,
+          updatedAt: new Date()
+        }
+      },
+      { new: true }
+    ).select('-password');
+
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'Usuario no encontrado' });
+    }
+
+    console.log('🔐 2FA (QR) restablecido por admin para:', user.userId);
+    res.json({
+      success: true,
+      message: `Se restableció el 2FA de ${user.name}. En su próximo inicio de sesión en producción verá un nuevo código QR.`,
+      data: user
+    });
+  } catch (error) {
+    console.error('❌ Error restableciendo 2FA:', error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
 module.exports = router;

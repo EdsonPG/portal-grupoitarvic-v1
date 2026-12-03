@@ -463,15 +463,20 @@ router.post('/', async (req, res) => {
       const endOfDay = new Date(targetDate);
       endOfDay.setHours(23, 59, 59, 999);
 
-      // 1. Detectar doble clic inmediato en la misma fecha (mismo usuario, asignación, fecha y horas en los últimos 6 segundos)
+      // 1. Detectar doble clic inmediato (mismo usuario, asignación, fila/rowId, fecha, horas y descripción en los últimos 6 segundos)
       const sixSecondsAgo = new Date(Date.now() - 6000);
-      const recentSubmission = await Report.findOne({
+      const recentFilter = {
         userId: reportData.userId,
         assignmentId: reportData.assignmentId,
         date: { $gte: startOfDay, $lte: endOfDay },
         hours: Number(reportData.hours),
+        description: reportData.description || '',
         createdAt: { $gte: sixSecondsAgo }
-      });
+      };
+      if (reportData.rowId) {
+        recentFilter.rowId = reportData.rowId;
+      }
+      const recentSubmission = await Report.findOne(recentFilter);
 
       if (recentSubmission) {
         return res.status(409).json({
@@ -481,24 +486,35 @@ router.post('/', async (req, res) => {
         });
       }
 
-      // 2. Detectar reporte preexistente en la misma fecha
-      const duplicateFilter = {
-        userId: reportData.userId,
-        assignmentId: reportData.assignmentId,
-        date: { $gte: startOfDay, $lte: endOfDay },
-        status: { $ne: 'Rechazado' }
-      };
+      // 2. Detectar borrador preexistente de LA MISMA FILA (rowId) en la misma fecha
+      // Nota: Se permiten múltiples filas/actividades diferentes para la misma asignación el mismo día.
+      let duplicateReport = null;
+      if (reportData.rowId) {
+        duplicateReport = await Report.findOne({
+          userId: reportData.userId,
+          assignmentId: reportData.assignmentId,
+          rowId: reportData.rowId,
+          date: { $gte: startOfDay, $lte: endOfDay },
+          status: 'Borrador'
+        });
+      } else if (reportData.status === 'Borrador') {
+        duplicateReport = await Report.findOne({
+          userId: reportData.userId,
+          assignmentId: reportData.assignmentId,
+          date: { $gte: startOfDay, $lte: endOfDay },
+          status: 'Borrador',
+          ticket: reportData.ticket || ''
+        });
+      }
 
-      const duplicateReport = await Report.findOne(duplicateFilter);
-      if (duplicateReport) {
-        // Si el reporte preexistente es un Borrador o la petición es un Borrador, actualizarlo en lugar de rechazar con 409
-        if (duplicateReport.status === 'Borrador' || reportData.status === 'Borrador') {
+      if (duplicateReport && (duplicateReport.status === 'Borrador' || reportData.status === 'Borrador')) {
           const previousStatus = duplicateReport.status;
-          console.log(`📝 Actualizando reporte existente en la misma fecha: ${duplicateReport.reportId}`);
+          console.log(`📝 Actualizando borrador existente de la misma fila: ${duplicateReport.reportId}`);
           duplicateReport.hours = Number(reportData.hours);
           if (reportData.description !== undefined) duplicateReport.description = reportData.description;
           if (reportData.title !== undefined) duplicateReport.title = reportData.title;
           if (reportData.ticket !== undefined) duplicateReport.ticket = reportData.ticket;
+          if (reportData.rowId !== undefined) duplicateReport.rowId = reportData.rowId;
           if (Array.isArray(reportData.evidence)) duplicateReport.evidence = reportData.evidence;
           if (reportData.status) duplicateReport.status = reportData.status;
           duplicateReport.updatedAt = new Date();
@@ -596,16 +612,6 @@ router.post('/', async (req, res) => {
             message: 'Reporte actualizado exitosamente',
             data: sanitizeReportForRole(req, duplicateReport)
           });
-        }
-
-        // Si las horas y descripción son idénticas en un reporte ya enviado
-        if (Number(duplicateReport.hours) === Number(reportData.hours)) {
-          return res.status(409).json({
-            success: false,
-            message: `Ya existe un reporte registrado de ${reportData.hours}h para esta asignación en la fecha indicada.`,
-            reportId: duplicateReport.reportId
-          });
-        }
       }
 
       // 3. Validar límite físico de 24 horas diarias por consultor
@@ -655,7 +661,7 @@ router.post('/', async (req, res) => {
           if (Number(reportData.hours) > 0 && !hasValidEvidence) {
             return res.status(400).json({
               success: false,
-              message: 'Debes adjuntar al menos una captura de evidencia antes de enviar horas a revisión.'
+              message: 'Debes adjuntar al menos un archivo o captura de evidencia antes de enviar horas a revisión.'
             });
           }
 

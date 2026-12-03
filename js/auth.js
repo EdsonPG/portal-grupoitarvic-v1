@@ -7,8 +7,80 @@ class AuthSystem {
     constructor() {
         this.currentUser = null;
         this.sessionKey = 'arvic_current_session';
+        this.lastActivityKey = 'arvic_last_activity';
+        this.INACTIVITY_LIMIT_MS = 5 * 60 * 1000; // 5 minutos exactos de inactividad
         this.lastStorageUpdate = 0;
+        this._isRedirecting = false;
+        this._inactivityTimer = null;
+        this._inactivityCheckInterval = null;
+        this._inactivityListenersBound = false;
         this.loadCurrentSession();
+        this._setupStorageSync();
+    }
+
+    isOnLoginPage() {
+        const path = (window.location.pathname || '/').toLowerCase();
+        return (
+            path === '/' ||
+            path === '/index.html' ||
+            path.endsWith('/index.html') ||
+            path.includes('activate-account') ||
+            path.includes('reset-password')
+        );
+    }
+
+    _getStoredLastActivity(session = null) {
+        const keyTs = Number(localStorage.getItem(this.lastActivityKey) || 0);
+        const sessTs = session?.lastActivity ? new Date(session.lastActivity).getTime() : 0;
+        const loginTs = session?.loginTime ? new Date(session.loginTime).getTime() : 0;
+        const best = Math.max(
+            Number.isFinite(keyTs) ? keyTs : 0,
+            Number.isFinite(sessTs) ? sessTs : 0,
+            Number.isFinite(loginTs) ? loginTs : 0
+        );
+        return best || Date.now();
+    }
+
+    _persistLastActivityNow(force = false) {
+        try {
+            const now = Date.now();
+            if (!force && (now - this.lastStorageUpdate < 2000)) return;
+            this.lastStorageUpdate = now;
+
+            localStorage.setItem(this.lastActivityKey, String(now));
+            const sessionData = localStorage.getItem(this.sessionKey);
+            if (sessionData) {
+                const session = JSON.parse(sessionData);
+                session.lastActivity = new Date(now).toISOString();
+                localStorage.setItem(this.sessionKey, JSON.stringify(session));
+            }
+        } catch (error) {
+            console.warn('Error updating activity:', error);
+        }
+    }
+
+    _setupStorageSync() {
+        window.addEventListener('storage', (e) => {
+            if (e.key === 'arvic_token' && !e.newValue) {
+                // Otra pestaña cerró sesión manualmente o por inactividad
+                this._stopInactivityTimer();
+                this.currentUser = null;
+                if (!this.isOnLoginPage()) {
+                    this.redirectToLogin();
+                }
+            }
+        });
+    }
+
+    _stopInactivityTimer() {
+        if (this._inactivityTimer) {
+            clearTimeout(this._inactivityTimer);
+            this._inactivityTimer = null;
+        }
+        if (this._inactivityCheckInterval) {
+            clearInterval(this._inactivityCheckInterval);
+            this._inactivityCheckInterval = null;
+        }
     }
 
     // === UTILIDADES DE TOKEN JWT ===
@@ -34,25 +106,45 @@ class AuthSystem {
     }
 
     clearSession() {
+        this._stopInactivityTimer();
         localStorage.removeItem(this.sessionKey);
+        localStorage.removeItem(this.lastActivityKey);
         localStorage.removeItem('arvic_token');
         localStorage.removeItem('arvic_admin_prefetched_data');
         localStorage.removeItem('arvic_consultor_prefetched_data');
         localStorage.removeItem('arvic_cliente_prefetched_data');
         sessionStorage.removeItem('arvic_token');
         sessionStorage.removeItem('arvic_support_bot_history');
+        if (window.PortalDB) {
+            window.PortalDB.token = null;
+        }
         this.currentUser = null;
     }
 
     handleSessionExpired(message = 'Tu sesión ha expirado por seguridad. Redirigiendo al inicio de sesión...') {
-        console.warn('⚠️ Sesión expirada o token inválido:', message);
+        if (this._isRedirecting) return;
+        this._isRedirecting = true;
+        console.warn('⚠️ Sesión expirada o cerrada por inactividad:', message);
         this.clearSession();
+
+        try {
+            localStorage.setItem('login_message', message);
+            localStorage.setItem('login_message_type', 'error');
+        } catch (_) {}
+
+        if (this.isOnLoginPage()) {
+            this._isRedirecting = false;
+            return;
+        }
+
         if (window.Toast && typeof window.Toast.show === 'function') {
-            window.Toast.show(message, 'warning', 4000);
+            window.Toast.show(message, 'warning', 3000);
+        } else if (window.NotificationUtils && typeof window.NotificationUtils.warning === 'function') {
+            window.NotificationUtils.warning(message, 3000);
         }
         setTimeout(() => {
             this.redirectToLogin();
-        }, 1000);
+        }, 600);
     }
 
     // === GESTIÓN DE SESIONES ===
@@ -66,31 +158,44 @@ class AuthSystem {
                 if (this.isTokenExpired(token)) {
                     console.log('⏳ Token JWT expirado detectado en cliente.');
                     this.clearSession();
-                    this.redirectToLogin();
+                    if (!this.isOnLoginPage()) {
+                        this.redirectToLogin();
+                    }
                     return false;
                 }
 
                 const session = JSON.parse(sessionData);
-                const currentTime = new Date();
-                
-                // 2. Margen de inactividad amigable para móviles y multi-dispositivo (24 horas)
-                const lastActiveTime = session.lastActivity ? new Date(session.lastActivity) : new Date(session.loginTime || currentTime);
-                const hoursInactive = (currentTime - lastActiveTime) / (1000 * 60 * 60);
-                
-                if (hoursInactive >= 24) {
-                    console.log('⏳ Sesión expirada por inactividad de más de 24 horas.');
+                const nowMs = Date.now();
+
+                // 2. Verificar inactividad real (5 minutos). Si recargó antes de 5 min, la sesión SE MANTIENE.
+                const lastActiveMs = this._getStoredLastActivity(session);
+                const msInactive = nowMs - lastActiveMs;
+
+                if (msInactive >= this.INACTIVITY_LIMIT_MS) {
+                    console.log('⏳ Sesión expirada tras 5 minutos de inactividad.');
                     this.clearSession();
-                    this.redirectToLogin();
+                    try {
+                        localStorage.setItem('login_message', 'Tu sesión se cerró automáticamente por 5 minutos de inactividad.');
+                        localStorage.setItem('login_message_type', 'error');
+                    } catch (_) {}
+                    if (!this.isOnLoginPage()) {
+                        this.redirectToLogin();
+                    }
                     return false;
                 }
 
-                // 3. Límite de sesión sincronizado con el token JWT (30 días)
-                const sessionTime = session.loginTime ? new Date(session.loginTime) : currentTime;
-                const daysDiff = (currentTime - sessionTime) / (1000 * 60 * 60 * 24);
-                
-                if (daysDiff < 30) {
+                // 3. Límite máximo del token JWT (30 días)
+                const sessionTimeMs = session.loginTime ? new Date(session.loginTime).getTime() : nowMs;
+                const daysDiff = (nowMs - sessionTimeMs) / (1000 * 60 * 60 * 24);
+
+                if (daysDiff < 30 && session.user) {
                     this.currentUser = session.user;
-                    setTimeout(() => this.validateTokenWithServer(), 150);
+                    // Al recargar dentro del tiempo activo, renovar marca de actividad inmediatamente
+                    this._persistLastActivityNow(true);
+                    // Validar con el servidor solo dentro de los paneles (nunca en la página de login para evitar ciclos)
+                    if (!this.isOnLoginPage()) {
+                        setTimeout(() => this.validateTokenWithServer(), 250);
+                    }
                     return true;
                 } else {
                     console.log('⏳ Sesión superó el límite de 30 días.');
@@ -108,9 +213,10 @@ class AuthSystem {
     }
 
     async validateTokenWithServer() {
+        if (this.isOnLoginPage() || this._isRedirecting) return;
         const token = localStorage.getItem('arvic_token') || sessionStorage.getItem('arvic_token');
         if (!window.PortalDB || !token) return;
-        
+
         // Validación preventiva en cliente
         if (this.isTokenExpired(token)) {
             console.warn('⚠️ Token expirado según fecha de validez.');
@@ -121,9 +227,9 @@ class AuthSystem {
         try {
             const result = await window.PortalDB.validateToken();
             if (result && result.success && result.user) {
-                const currentSession = JSON.parse(localStorage.getItem(this.sessionKey));
-                if (currentSession) {
-                    // Si el rol de usuario cambió en la BD, redirigir al panel correspondiente
+                const rawSession = localStorage.getItem(this.sessionKey);
+                if (rawSession) {
+                    const currentSession = JSON.parse(rawSession);
                     if (currentSession.user.role !== result.user.role) {
                         console.log('🔄 Rol de usuario actualizado de', currentSession.user.role, 'a', result.user.role);
                         currentSession.user = result.user;
@@ -131,30 +237,38 @@ class AuthSystem {
                         this.currentUser = result.user;
                         this.redirectToAppropriatePanel();
                     } else {
-                        // Actualizar información fresca
                         currentSession.user = result.user;
                         localStorage.setItem(this.sessionKey, JSON.stringify(currentSession));
                         this.currentUser = result.user;
                     }
                 }
-            } else {
-                console.warn('⚠️ Token de sesión inválido en el servidor. Redirigiendo...');
+            } else if (result && result.authInvalid === true) {
+                // SOLO cerrar sesión si el servidor confirmó explícitamente 401/404 (token inválido o cuenta inactiva)
+                console.warn('⚠️ Token rechazado explícitamente por el servidor. Cerrando sesión...');
                 this.handleSessionExpired();
+            } else {
+                // Error temporal de red / 503 / cold start / timeout -> CONSERVAR SESIÓN
+                console.warn('⚠️ Validación de token omitida por error temporal:', result?.message || 'sin respuesta');
             }
         } catch (e) {
-            console.error('❌ Error al validar token con el servidor:', e);
+            console.warn('⚠️ Error transitorio validando token (sesión conservada):', e.message || e);
         }
     }
 
     saveCurrentSession(user) {
         try {
+            const nowMs = Date.now();
+            const nowIso = new Date(nowMs).toISOString();
             const sessionData = {
                 user: user,
-                loginTime: new Date().toISOString(),
-                lastActivity: new Date().toISOString()
+                loginTime: nowIso,
+                lastActivity: nowIso
             };
             localStorage.setItem(this.sessionKey, JSON.stringify(sessionData));
+            localStorage.setItem(this.lastActivityKey, String(nowMs));
+            this.lastStorageUpdate = nowMs;
             this.currentUser = user;
+            this._isRedirecting = false;
             return true;
         } catch (error) {
             console.error('Error saving session:', error);
@@ -163,21 +277,8 @@ class AuthSystem {
     }
 
     updateLastActivity() {
-        try {
-            const now = Date.now();
-            // Throttling: evitar escrituras masivas en localStorage (máximo una escritura cada 10 segundos)
-            if (now - this.lastStorageUpdate < 10000) return;
-            this.lastStorageUpdate = now;
-
-            const sessionData = localStorage.getItem(this.sessionKey);
-            if (sessionData) {
-                const session = JSON.parse(sessionData);
-                session.lastActivity = new Date().toISOString();
-                localStorage.setItem(this.sessionKey, JSON.stringify(session));
-            }
-        } catch (error) {
-            console.error('Error updating activity:', error);
-        }
+        if (!this.currentUser || this._isRedirecting) return;
+        this._persistLastActivityNow(false);
     }
 
     // === LOGIN Y LOGOUT ===
@@ -200,15 +301,26 @@ class AuthSystem {
         if (!validation.success) {
             return {
                 success: false,
-                message: 'Usuario o contraseña incorrectos'
+                message: validation.message || 'Usuario o contraseña incorrectos'
+            };
+        }
+
+        // Si el backend requiere verificación en 2 pasos (producción), devolver estado pendiente sin guardar sesión todavía
+        if (validation.requires2FA) {
+            return {
+                success: true,
+                requires2FA: true,
+                twoFactorMode: validation.twoFactorMode || 'verify',
+                tempToken: validation.tempToken,
+                qrDataUrl: validation.qrDataUrl || null,
+                manualKey: validation.manualKey || '',
+                accountLabel: validation.accountLabel || '',
+                message: validation.message
             };
         }
 
         const user = validation.user;
         console.log('Usuario encontrado:', user);
-
-        // Detectar tipo automáticamente basado en el usuario obtenido
-        let detectedUserType = user.role;
 
         // Guardar sesión
         const sessionSaved = this.saveCurrentSession(user);
@@ -237,46 +349,88 @@ class AuthSystem {
     }
 }
 
+    async verifyTwoFactor(tempToken, code) {
+        try {
+            const validation = await window.PortalDB.verifyTwoFactorCode(tempToken, code);
+            if (!validation.success) {
+                return {
+                    success: false,
+                    code: validation.code || null,
+                    message: validation.message || 'Código inválido'
+                };
+            }
+
+            const user = validation.user;
+            const sessionSaved = this.saveCurrentSession(user);
+            if (!sessionSaved) {
+                return { success: false, message: 'Error al iniciar sesión' };
+            }
+
+            this.logActivity('login_2fa', `Usuario ${user.userId} inició sesión con 2FA como ${user.role}`);
+            return {
+                success: true,
+                user,
+                message: 'Verificación en dos pasos completada'
+            };
+        } catch (error) {
+            console.error('2FA verify error:', error);
+            return { success: false, message: 'Error interno verificando código' };
+        }
+    }
+
+    async resendTwoFactor(tempToken) {
+        try {
+            return await window.PortalDB.resendTwoFactorCode(tempToken);
+        } catch (error) {
+            console.error('2FA resend error:', error);
+            return { success: false, message: 'Error al reenviar el código' };
+        }
+    }
+
     // Función isConsultorPassword eliminada para permitir cualquier formato
 
 
     async logout() {
         try {
+            this._isRedirecting = true;
+            this._stopInactivityTimer();
+            const token = localStorage.getItem('arvic_token') || sessionStorage.getItem('arvic_token');
+
             if (this.currentUser) {
-                this.logActivity('logout', `Usuario ${this.currentUser.id} cerró sesión`);
+                this.logActivity('logout', `Usuario ${this.currentUser.userId || this.currentUser.id} cerró sesión`);
                 
-                // Avisar al servidor que nos desconectamos
+                // Avisar al servidor que nos desconectamos (con timeout corto para no trabar el cierre)
                 try {
-                    const token = localStorage.getItem('arvic_token');
                     const apiBase = (window.PortalDB && window.PortalDB.API_URL) 
                         ? window.PortalDB.API_URL.replace(/\/api\/?$/, '') 
                         : '';
                     if (token) {
+                        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+                        const t = controller ? setTimeout(() => controller.abort(), 1500) : null;
                         await fetch(`${apiBase}/api/chat/status`, {
                             method: 'POST',
                             headers: {
                                 'Content-Type': 'application/json',
                                 'Authorization': `Bearer ${token}`
                             },
-                            body: JSON.stringify({ status: 'offline' })
+                            body: JSON.stringify({ status: 'offline' }),
+                            ...(controller ? { signal: controller.signal } : {})
                         });
+                        if (t) clearTimeout(t);
                     }
                 } catch (err) {
-                    console.error('Error al notificar logout al chat:', err);
+                    console.warn('Aviso al notificar logout al chat:', err.message || err);
                 }
             }
             
-            localStorage.removeItem(this.sessionKey);
-            localStorage.removeItem('arvic_token');
-            sessionStorage.removeItem('arvic_support_bot_history'); // Limpiar el historial del bot de soporte al cerrar sesión
-            this.currentUser = null;
-            
-            // Redirigir al login
-            this.redirectToLogin();
+            this.clearSession();
+            this.redirectToLogin('?logout=success');
             
             return true;
         } catch (error) {
             console.error('Logout error:', error);
+            this.clearSession();
+            this.redirectToLogin();
             return false;
         }
     }
@@ -378,33 +532,42 @@ class AuthSystem {
         return true;
     }
 
-    redirectToLogin() {
-        // En Vercel o en servidor (localhost:3000), la ruta del login es siempre "/" 
-        // ya que el backend de Express (api/index.js) mapea "/" a "index.html".
-        let loginPath = '/';
+    redirectToLogin(querySuffix = '') {
+        // Evitar recarga infinita si ya estamos en la página de login
+        if (this.isOnLoginPage() && !querySuffix) {
+            return;
+        }
+
+        // En Vercel o en servidor (localhost:3000), la ruta del login es siempre "/"
+        let loginPath = '/' + (querySuffix || '');
         
         // Fallback por si lo están abriendo directamente con doble clic en el archivo HTML local
         if (window.location.protocol === 'file:') {
             const currentPath = window.location.pathname;
             if (currentPath.includes('/admin/') || currentPath.includes('/consultor/') || currentPath.includes('/cliente/')) {
-                loginPath = '../index.html';
+                loginPath = '../index.html' + (querySuffix || '');
             } else {
-                loginPath = 'index.html';
+                loginPath = 'index.html' + (querySuffix || '');
             }
         }
         
-        window.location.href = loginPath;
+        window.location.replace(loginPath);
     }
 
     redirectToAppropriatePanel() {
+        let target = '/';
         if (this.isAdmin()) {
-            window.location.href = '../admin/dashboard.html';
+            target = window.location.protocol === 'file:' ? '../admin/dashboard.html' : '/admin/dashboard.html';
         } else if (this.isConsultor()) {
-            window.location.href = '../consultor/dashboard.html';
+            target = window.location.protocol === 'file:' ? '../consultor/dashboard.html' : '/consultor/dashboard.html';
         } else if (this.isCliente()) {
-            window.location.href = '../cliente/dashboard.html';
+            target = window.location.protocol === 'file:' ? '../cliente/dashboard.html' : '/cliente/dashboard.html';
         } else {
             this.redirectToLogin();
+            return;
+        }
+        if (window.location.pathname !== target) {
+            window.location.replace(target);
         }
     }
 
@@ -556,36 +719,77 @@ class AuthSystem {
         };
     }
 
-    // === AUTO LOGOUT POR INACTIVIDAD ===
+    // === AUTO LOGOUT POR INACTIVIDAD (5 MINUTOS) ===
     startInactivityTimer() {
-        let inactivityTimer;
-        // 24 horas de inactividad en segundo plano (amigable para móviles, laptops y tablets)
-        const INACTIVITY_TIME = 24 * 60 * 60 * 1000;
+        if (this.isOnLoginPage() || !this.isAuthenticated()) return;
 
-        const resetTimer = () => {
-            // Actualizar timestamp en localStorage
-            this.updateLastActivity();
-            
-            clearTimeout(inactivityTimer);
-            inactivityTimer = setTimeout(() => {
-                console.log('⏳ Inactividad prolongada (24 horas). Cerrando sesión automáticamente.');
-                this.handleSessionExpired('Tu sesión ha expirado por inactividad prolongada.');
-            }, INACTIVITY_TIME);
+        const INACTIVITY_TIME = this.INACTIVITY_LIMIT_MS; // 5 minutos (300,000 ms)
+
+        const checkInactivity = () => {
+            if (!this.isAuthenticated() || this._isRedirecting) return;
+            const rawSession = localStorage.getItem(this.sessionKey);
+            let session = null;
+            try { session = rawSession ? JSON.parse(rawSession) : null; } catch (_) {}
+            const lastActiveMs = this._getStoredLastActivity(session);
+            const elapsed = Date.now() - lastActiveMs;
+
+            if (elapsed >= INACTIVITY_TIME) {
+                console.log('⏳ Inactividad de 5 minutos alcanzada. Cerrando sesión automáticamente.');
+                this.handleSessionExpired('Tu sesión se cerró automáticamente tras 5 minutos de inactividad.');
+            } else {
+                // Reprogramar el timer exacto al tiempo restante
+                if (this._inactivityTimer) clearTimeout(this._inactivityTimer);
+                this._inactivityTimer = setTimeout(checkInactivity, Math.max(1000, INACTIVITY_TIME - elapsed + 200));
+            }
         };
 
-        // Eventos que resetean el timer e indican actividad
-        ['mousedown', 'mousemove', 'keypress', 'scroll', 'touchstart', 'click'].forEach(event => {
-            document.addEventListener(event, resetTimer, true);
-        });
+        const onUserActivity = () => {
+            if (!this.isAuthenticated() || this._isRedirecting) return;
+            this._persistLastActivityNow(false);
+            if (this._inactivityTimer) clearTimeout(this._inactivityTimer);
+            this._inactivityTimer = setTimeout(checkInactivity, INACTIVITY_TIME);
+        };
 
-        resetTimer();
+        if (!this._inactivityListenersBound) {
+            this._inactivityListenersBound = true;
+            ['mousedown', 'mousemove', 'keydown', 'scroll', 'touchstart', 'click', 'input'].forEach(event => {
+                document.addEventListener(event, onUserActivity, { capture: true, passive: true });
+            });
+
+            // Verificar inmediatamente si la pestaña estuvo en segundo plano/suspendida
+            document.addEventListener('visibilitychange', () => {
+                if (document.visibilityState === 'visible' && this.isAuthenticated()) {
+                    checkInactivity();
+                }
+            });
+
+            // Al recargar o navegar dentro del portal estando activo, conservar la actividad actual
+            const flushBeforeUnload = () => {
+                if (this.isAuthenticated() && !this._isRedirecting) {
+                    const lastActiveMs = this._getStoredLastActivity();
+                    if ((Date.now() - lastActiveMs) < INACTIVITY_TIME) {
+                        this._persistLastActivityNow(true);
+                    }
+                }
+            };
+            window.addEventListener('beforeunload', flushBeforeUnload);
+            window.addEventListener('pagehide', flushBeforeUnload);
+        }
+
+        // Respaldo periódico cada 15 segundos para exactitud en navegadores que suspenden setTimeout
+        if (this._inactivityCheckInterval) clearInterval(this._inactivityCheckInterval);
+        this._inactivityCheckInterval = setInterval(checkInactivity, 15000);
+
+        this._persistLastActivityNow(true);
+        if (this._inactivityTimer) clearTimeout(this._inactivityTimer);
+        this._inactivityTimer = setTimeout(checkInactivity, INACTIVITY_TIME);
     }
 }
 
 // Crear instancia global del sistema de autenticación
 window.AuthSys = new AuthSystem();
 
-// Iniciar timer de inactividad si hay una sesión activa
-if (window.AuthSys.isAuthenticated()) {
+// Iniciar timer de inactividad si hay una sesión activa en un panel
+if (window.AuthSys.isAuthenticated() && !window.AuthSys.isOnLoginPage()) {
     window.AuthSys.startInactivityTimer();
 }

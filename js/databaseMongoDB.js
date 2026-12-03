@@ -109,7 +109,20 @@ class PortalDatabase {
 
             const data = await response.json();
             
-            if (data.success) {
+            if (data.success && data.requires2FA) {
+                return {
+                    success: true,
+                    requires2FA: true,
+                    twoFactorMode: data.twoFactorMode || 'verify',
+                    tempToken: data.tempToken,
+                    qrDataUrl: data.qrDataUrl || null,
+                    manualKey: data.manualKey || '',
+                    accountLabel: data.accountLabel || '',
+                    message: data.message || 'Ingresa el código de 6 dígitos de tu app autenticadora.'
+                };
+            }
+
+            if (data.success && data.token) {
                 this.token = data.token;
                 localStorage.setItem('arvic_token', data.token);
                 return { success: true, user: data.user };
@@ -118,6 +131,60 @@ class PortalDatabase {
             return { success: false, message: data.message || 'Credenciales inválidas' };
         } catch (error) {
             console.error('❌ Error en login:', error);
+            return { success: false, message: 'Error de conexión con el servidor' };
+        }
+    }
+
+    async verifyTwoFactorCode(tempToken, code) {
+        try {
+            const response = await fetch(`${this.API_URL}/auth/verify-2fa`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ tempToken, code })
+            });
+
+            const data = await response.json();
+
+            if (data.success && data.token) {
+                this.token = data.token;
+                localStorage.setItem('arvic_token', data.token);
+                return { success: true, user: data.user };
+            }
+
+            return {
+                success: false,
+                code: data.code || null,
+                message: data.message || 'Código de verificación inválido'
+            };
+        } catch (error) {
+            console.error('❌ Error verificando código 2FA:', error);
+            return { success: false, message: 'Error de conexión con el servidor' };
+        }
+    }
+
+    async resendTwoFactorCode(tempToken) {
+        try {
+            const response = await fetch(`${this.API_URL}/auth/resend-2fa`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ tempToken })
+            });
+            return await response.json();
+        } catch (error) {
+            console.error('❌ Error reenviando código 2FA:', error);
+            return { success: false, message: 'Error de conexión con el servidor' };
+        }
+    }
+
+    async resetUserTwoFactor(userId) {
+        try {
+            const response = await fetch(`${this.API_URL}/users/${encodeURIComponent(userId)}/reset-2fa`, {
+                method: 'POST',
+                headers: this.getHeaders()
+            });
+            return await response.json();
+        } catch (error) {
+            console.error('❌ Error restableciendo 2FA:', error);
             return { success: false, message: 'Error de conexión con el servidor' };
         }
     }
@@ -162,12 +229,33 @@ class PortalDatabase {
     async validateToken() {
         try {
             const response = await fetch(`${this.API_URL}/auth/validate`, {
-                headers: this.getHeaders()
+                headers: this.getHeaders(),
+                cache: 'no-store'
             });
-            return await response.json();
+            let data = null;
+            try {
+                data = await response.json();
+            } catch (_) {
+                // Respuesta no-JSON (ej. 502/504 HTML de Vercel) -> error transitorio, NO cerrar sesión
+                return { success: false, status: response.status, transient: true, message: 'Respuesta temporal inválida del servidor' };
+            }
+
+            if (response.ok && data && data.success) {
+                return data;
+            }
+
+            // Solo 401 (token inválido/expirado/cuenta inactiva) o 404 (usuario eliminado) invalidan sesión
+            const authInvalid = response.status === 401 || response.status === 404;
+            return {
+                ...(data || {}),
+                success: false,
+                status: response.status,
+                authInvalid,
+                transient: !authInvalid
+            };
         } catch (error) {
-            console.error('❌ Error validando token:', error);
-            return { success: false, message: 'Error de conexión' };
+            console.warn('⚠️ Error temporal de red validando token (sesión conservada):', error.message || error);
+            return { success: false, transient: true, authInvalid: false, message: 'Error de conexión' };
         }
     }
 
@@ -275,21 +363,28 @@ class PortalDatabase {
                     tipo: tarifario.tipo === 'support' ? 'soporte' : 
                           tarifario.tipo === 'project' ? 'proyecto' : 'tarea',
                     consultorId: tarifario.consultorId,
+                    companyId: tarifario.companyId,
                     clienteId: tarifario.companyId,
                     moduleId: tarifario.moduleId,
                     supportId: tarifario.supportId,
                     projectId: tarifario.projectId,
                     consultorNombre: tarifario.consultorNombre,
+                    companyName: tarifario.companyName,
                     empresaNombre: tarifario.companyName,
                     clienteNombre: tarifario.companyName,
+                    moduleName: tarifario.moduleName || '',
                     moduloNombre: tarifario.moduleName || 'Sin módulo',
+                    supportName: tarifario.supportName || null,
+                    projectName: tarifario.projectName || null,
                     trabajoNombre: tarifario.supportName || tarifario.projectName || 'Sin trabajo',
                     trabajoId: tarifario.supportId || tarifario.projectId,
                     costoConsultor: parseFloat(tarifario.costoConsultor || 0),
                     costoCliente: parseFloat(tarifario.costoCliente || 0),
                     margen: parseFloat(tarifario.margen || 0),
                     margenPorcentaje: parseFloat(tarifario.margenPorcentaje || 0),
+                    descripcion: tarifario.descripcion || '',
                     descripcionTarea: tarifario.descripcionTarea || null,
+                    needsRateReview: Boolean(tarifario.needsRateReview),
                     fechaCreacion: tarifario.fechaCreacion || tarifario.createdAt,
                     isActive: tarifario.isActive !== false,
                     updatedAt: tarifario.updatedAt
@@ -1928,16 +2023,21 @@ async getTarifarios() {
                     
                     // IDs de entidades relacionadas
                     consultorId: tarifario.consultorId,
+                    companyId: tarifario.companyId,
                     clienteId: tarifario.companyId,
                     moduleId: tarifario.moduleId,
                     supportId: tarifario.supportId,
                     projectId: tarifario.projectId,
                     
-                    // ✅ Nombres mapeados correctamente
+                    // ✅ Nombres mapeados correctamente (preservando nombres originales + alias)
                     consultorNombre: tarifario.consultorNombre,
-                    empresaNombre: tarifario.companyName,       // ✅ companyName → empresaNombre
-                    clienteNombre: tarifario.companyName,       // ✅ Alias
-                    moduloNombre: tarifario.moduleName || 'Sin módulo',  // ✅ moduleName → moduloNombre
+                    companyName: tarifario.companyName,
+                    empresaNombre: tarifario.companyName,
+                    clienteNombre: tarifario.companyName,
+                    moduleName: tarifario.moduleName || '',
+                    moduloNombre: tarifario.moduleName || 'Sin módulo',
+                    supportName: tarifario.supportName || null,
+                    projectName: tarifario.projectName || null,
                     
                     // ✅ Trabajo: Combinar soporte o proyecto
                     trabajoNombre: tarifario.supportName || tarifario.projectName || 'Sin trabajo',
@@ -1950,7 +2050,9 @@ async getTarifarios() {
                     margenPorcentaje: parseFloat(tarifario.margenPorcentaje || 0),
                     
                     // Campos adicionales
+                    descripcion: tarifario.descripcion || '',
                     descripcionTarea: tarifario.descripcionTarea || null,
+                    needsRateReview: Boolean(tarifario.needsRateReview),
                     fechaCreacion: tarifario.fechaCreacion || tarifario.createdAt,
                     isActive: tarifario.isActive !== false,
                     updatedAt: tarifario.updatedAt
@@ -2761,15 +2863,18 @@ async getTarifario() {
                 const assignmentId = report.assignmentId;
                 const { ticket, detail } = deserializeDescription(report.description, report.ticket);
 
-                // Extraer el rowId real desde el reportId si tiene el formato de borrador
+                // Extraer el rowId real desde el campo report.rowId o desde reportId de borrador
                 // rep_draft_${userId}_${rowId}_${YYYYMMDD}
-                let extractedRowId = null;
-                const draftMatch = reportId.match(/^rep_draft_.+?_(row_[^_]+_[^_]+)_\d{8}$/);
-                if (draftMatch) {
-                    extractedRowId = draftMatch[1];
+                let extractedRowId = report.rowId || null;
+                if (!extractedRowId) {
+                    const draftMatch = String(reportId || '').match(/^rep_draft_.+?_(row_[^_]+_[^_]+)_\d{8}$/);
+                    if (draftMatch) {
+                        extractedRowId = draftMatch[1];
+                    }
                 }
 
-                // Usar rowId real si se pudo extraer; si no, agrupar por assignmentId+ticket (fallback legacy)
+                // Usar rowId real si existe (permite múltiples filas de la misma asignación y/o mismo ticket);
+                // si no existe (reportes legacy), agrupar por assignmentId+ticket
                 const groupKey = extractedRowId || `${assignmentId}_${ticket}`;
                 
                 if (!entriesMap[groupKey]) {
@@ -3488,6 +3593,94 @@ async getTarifario() {
         const token = this.token || localStorage.getItem('arvic_token') || sessionStorage.getItem('arvic_token') || '';
         const query = token ? `?token=${encodeURIComponent(token)}` : '';
         return `${this.API_URL}/billing/periods/${periodId}/export-excel${query}`;
+    }
+
+    // ============================================
+    // CATÁLOGO DE TICKETS PENDIENTES (IMPORTACIÓN EXCEL)
+    // ============================================
+
+    async getPendingTickets(params = {}) {
+        try {
+            const query = new URLSearchParams();
+            if (params.status) query.set('status', params.status);
+            if (params.companyId) query.set('companyId', params.companyId);
+            const qs = query.toString() ? `?${query.toString()}` : '';
+            const res = await fetch(`${this.API_URL}/tickets${qs}`, {
+                headers: this.getHeaders(),
+                cache: 'no-store'
+            });
+            return await res.json();
+        } catch (error) {
+            console.error('Error getPendingTickets:', error);
+            return { success: false, data: [], hoursByTicket: {}, message: error.message };
+        }
+    }
+
+    async importPendingTicketsExcel(fileBase64, fileName, defaults = {}) {
+        try {
+            const res = await fetch(`${this.API_URL}/tickets/import-excel`, {
+                method: 'POST',
+                headers: this.getHeaders(),
+                body: JSON.stringify({
+                    fileBase64,
+                    fileName,
+                    defaultCompanyId: defaults.defaultCompanyId || null,
+                    defaultSupportId: defaults.defaultSupportId || null,
+                    defaultProjectId: defaults.defaultProjectId || null
+                })
+            });
+            return await res.json();
+        } catch (error) {
+            console.error('Error importPendingTicketsExcel:', error);
+            return { success: false, message: error.message || 'Error de conexión al importar Excel' };
+        }
+    }
+
+    async createPendingTicket(payload) {
+        try {
+            const res = await fetch(`${this.API_URL}/tickets`, {
+                method: 'POST',
+                headers: this.getHeaders(),
+                body: JSON.stringify(payload)
+            });
+            return await res.json();
+        } catch (error) {
+            console.error('Error createPendingTicket:', error);
+            return { success: false, message: error.message };
+        }
+    }
+
+    async updatePendingTicket(ticketId, payload) {
+        try {
+            const res = await fetch(`${this.API_URL}/tickets/${encodeURIComponent(ticketId)}`, {
+                method: 'PUT',
+                headers: this.getHeaders(),
+                body: JSON.stringify(payload)
+            });
+            return await res.json();
+        } catch (error) {
+            console.error('Error updatePendingTicket:', error);
+            return { success: false, message: error.message };
+        }
+    }
+
+    async deletePendingTicket(ticketId) {
+        try {
+            const res = await fetch(`${this.API_URL}/tickets/${encodeURIComponent(ticketId)}`, {
+                method: 'DELETE',
+                headers: this.getHeaders()
+            });
+            return await res.json();
+        } catch (error) {
+            console.error('Error deletePendingTicket:', error);
+            return { success: false, message: error.message };
+        }
+    }
+
+    getPendingTicketsTemplateUrl() {
+        const token = this.token || localStorage.getItem('arvic_token') || sessionStorage.getItem('arvic_token') || '';
+        const query = token ? `?token=${encodeURIComponent(token)}` : '';
+        return `${this.API_URL}/tickets/template${query}`;
     }
 }
 

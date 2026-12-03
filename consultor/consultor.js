@@ -14,7 +14,7 @@ function toggleHelpPanel() {
     if (!panel) return;
 
     const isOpen = panel.classList.contains('active');
-    
+
     if (isOpen) {
         panel.classList.remove('active');
         if (btn) btn.classList.remove('active');
@@ -32,7 +32,7 @@ function closeHelpOnOutsideClick(e) {
     const panel = document.getElementById('helpPanel');
     const btn = document.querySelector('.nav-action-btn[title="Ayuda"]');
     if (!panel) return;
-    
+
     if (!panel.contains(e.target) && !btn.contains(e.target)) {
         panel.classList.remove('active');
         if (btn) btn.classList.remove('active');
@@ -49,7 +49,7 @@ function toggleFaq(questionElement) {
 function filterHelpItems(query) {
     const items = document.querySelectorAll('.help-faq-item');
     const normalizedQuery = query.toLowerCase().trim();
-    
+
     items.forEach(item => {
         if (!normalizedQuery) {
             item.classList.remove('hidden');
@@ -80,7 +80,7 @@ function toggleNotificationsPanel() {
     }
 
     const isOpen = panel.classList.contains('active');
-    
+
     if (isOpen) {
         panel.classList.remove('active');
         if (btn) btn.classList.remove('active');
@@ -99,7 +99,7 @@ function closeNotifOnOutsideClick(e) {
     const panel = document.getElementById('notificationsPanel');
     const btn = document.querySelector('.nav-action-btn[title="Notificaciones"]');
     if (!panel) return;
-    
+
     if (!panel.contains(e.target) && (!btn || !btn.contains(e.target))) {
         panel.classList.remove('active');
         if (btn) btn.classList.remove('active');
@@ -118,7 +118,7 @@ function deleteConsultorNotificationSilently(notificationId) {
     return fetch(`${window.PortalDB.API_URL}/notifications/${notificationId}`, {
         method: 'DELETE',
         headers
-    }).catch(() => {});
+    }).catch(() => { });
 }
 
 function dismissConsultorNotification(notifId, event) {
@@ -331,7 +331,7 @@ async function handleConsultorNotificationClick(notifId, type, actionUrl, elemen
         // Asegurar reportes cargados para localizar el ticket o timesheet exacto
         let userReportsMap = (window.PortalDB && window.PortalDB.cache && window.PortalDB.cache.reports) || {};
         if (currentUser && window.PortalDB && window.PortalDB.getReportsByUser && Object.keys(userReportsMap).length === 0) {
-            try { userReportsMap = (await window.PortalDB.getReportsByUser(currentUser.userId)) || {}; } catch (_) {}
+            try { userReportsMap = (await window.PortalDB.getReportsByUser(currentUser.userId)) || {}; } catch (_) { }
         }
 
         // Caso A: apunta a un timesheet semanal (ts_...)
@@ -422,8 +422,8 @@ function showConsultorRejectedNotificationModal(title, message) {
     const obsText = isDark ? '#f3f4f6' : '#1e293b';
     const subText = isDark ? '#9ca3af' : '#4b5563';
     const cardBorder = isDark ? '#374151' : '#e5e7eb';
-    const cardShadow = isDark 
-        ? '0 25px 60px rgba(0,0,0,0.95), 0 0 0 1px rgba(255,255,255,0.08)' 
+    const cardShadow = isDark
+        ? '0 25px 60px rgba(0,0,0,0.95), 0 0 0 1px rgba(255,255,255,0.08)'
         : '0 25px 60px rgba(0,0,0,0.4), 0 0 0 1px rgba(0,0,0,0.08)';
 
     const cleanTitle = String(title || 'Reporte de Horas Rechazado').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -487,8 +487,8 @@ function showConsultorNotificationDetailModal(title, message, type) {
     const textColor = isDark ? '#f9fafb' : '#0f172a';
     const msgText = isDark ? '#e5e7eb' : '#334155';
     const cardBorder = isDark ? '#374151' : '#e5e7eb';
-    const cardShadow = isDark 
-        ? '0 25px 60px rgba(0,0,0,0.95), 0 0 0 1px rgba(255,255,255,0.08)' 
+    const cardShadow = isDark
+        ? '0 25px 60px rgba(0,0,0,0.95), 0 0 0 1px rgba(255,255,255,0.08)'
         : '0 25px 60px rgba(0,0,0,0.4), 0 0 0 1px rgba(0,0,0,0.08)';
 
     const cleanTitle = String(title || 'Notificación').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -604,15 +604,15 @@ function showError(message) {
         window.ArvicToast.error('Error', message, 5000);
         return;
     }
-    
+
     // Fallback
     const errorContainer = document.getElementById('errorContainer');
     const errorText = document.getElementById('errorText');
-    
+
     if (errorContainer && errorText) {
         errorText.textContent = message;
         errorContainer.style.display = 'block';
-        
+
         setTimeout(() => {
             hideError();
         }, 5000);
@@ -631,7 +631,7 @@ function hideError() {
 function hideLoadingSpinner() {
     const spinner = document.getElementById('loadingSpinner');
     const mainContent = document.getElementById('mainContent');
-    
+
     if (spinner) {
         spinner.style.display = 'none';
     }
@@ -644,29 +644,29 @@ function hideLoadingSpinner() {
 function checkDependencies() {
     const requiredObjects = ['PortalDB', 'AuthSys', 'NotificationUtils', 'DateUtils', 'ModalUtils'];
     const missing = [];
-    
+
     for (const obj of requiredObjects) {
         if (!window[obj]) {
             missing.push(obj);
         }
     }
-    
+
     if (missing.length > 0) {
         showError(`Faltan dependencias: ${missing.join(', ')}. Por favor verifica que todos los archivos JS estén cargados.`);
         return false;
     }
-    
+
     return true;
 }
 
 // === INICIALIZACIÓN ===
-document.addEventListener('DOMContentLoaded', function() {
+document.addEventListener('DOMContentLoaded', function () {
     console.log('🚀 Iniciando panel de consultor simplificado...');
-    
+
     try {
         let retries = 0;
         const maxRetries = 10;
-        
+
         const checkAndInit = () => {
             if (checkDependencies()) {
                 initializeConsultor();
@@ -680,9 +680,9 @@ document.addEventListener('DOMContentLoaded', function() {
                 }
             }
         };
-        
+
         checkAndInit();
-        
+
     } catch (error) {
         console.error('Error durante la inicialización:', error);
         showError('Error durante la inicialización: ' + error.message);
@@ -692,7 +692,7 @@ document.addEventListener('DOMContentLoaded', function() {
 async function initializeConsultor() {
     try {
         console.log('✅ Dependencias cargadas, verificando autenticación...');
-        
+
         // Verificar autenticación
         if (!window.AuthSys || !window.AuthSys.isAuthenticated()) {
             console.error('❌ Usuario no autenticado');
@@ -703,15 +703,15 @@ async function initializeConsultor() {
             }, 2000);
             return;
         }
-        
+
         currentUser = window.AuthSys.getCurrentUser();
-        
+
         if (!currentUser) {
             console.error('❌ No se pudo obtener información del usuario');
             showError('Error al obtener información del usuario');
             return;
         }
-        
+
         if (currentUser.role !== 'consultor') {
             console.error('❌ Usuario no es consultor:', currentUser.role);
             showError('Acceso denegado: No tienes permisos de consultor');
@@ -720,19 +720,19 @@ async function initializeConsultor() {
             }, 2000);
             return;
         }
-        
+
         console.log('✅ Usuario autenticado como consultor:', currentUser.name);
-        
+
         // Inicializar panel
         setupConsultorPanel();
         setupEventListeners();
         await loadUserAssignments();
         await checkPendingTimesheet();
-        
+
         isInitialized = true;
-        
+
         console.log('🎉 Panel de consultor inicializado correctamente');
-        
+
     } catch (error) {
         console.error('Error en initializeConsultor:', error);
         showError('Error de inicialización: ' + error.message);
@@ -750,11 +750,11 @@ function setupConsultorPanel() {
         const sidebarUserId = document.getElementById('sidebarUserId');
         if (sidebarUserName) sidebarUserName.textContent = currentUser.name;
         if (sidebarUserId) sidebarUserId.textContent = 'ID: ' + currentUser.userId;
-        
+
         if (window.NotificationUtils) {
             window.NotificationUtils.success(`¡Bienvenido ${currentUser.name}!`, 3000);
         }
-        
+
     } catch (error) {
         console.error('Error en setupConsultorPanel:', error);
         showError('Error al configurar panel: ' + error.message);
@@ -772,7 +772,7 @@ function setupEventListeners() {
         if (reportForm) {
             reportForm.addEventListener('submit', handleCreateReport);
         }
-        
+
         // Auto-refresh en segundo plano cada 10 segundos
         setInterval(() => {
             if (isInitialized && !isUserInteracting() && !isSavingTimesheet) {
@@ -790,11 +790,11 @@ function setupEventListeners() {
         document.addEventListener('timesheetUpdated', async (e) => {
             const data = e.detail;
             console.log('🔔 Evento de timesheetUpdated capturado en Consultor:', data);
-            
+
             // Determinar si el cambio afecta al consultor actual
             const isCurrentUser = currentUser && (data.userId === currentUser.userId);
             const isMassUpdate = data.action === 'mass-update' || !data.userId;
-            
+
             if (isCurrentUser || isMassUpdate) {
                 if (!isUserInteracting() && !isSavingTimesheet) {
                     console.log('🔄 Actualizando grid de timesheet de inmediato via SSE...');
@@ -806,7 +806,7 @@ function setupEventListeners() {
                 }
             }
         });
-        
+
     } catch (error) {
         console.error('Error en setupEventListeners:', error);
         showError('Error al configurar eventos: ' + error.message);
@@ -827,15 +827,15 @@ function isUserInteracting() {
             return true;
         }
     }
-    
+
     // Verificar si hay inputs con foco
     const activeElement = document.activeElement;
-    if (activeElement && (activeElement.tagName === 'INPUT' || 
-        activeElement.tagName === 'TEXTAREA' || 
+    if (activeElement && (activeElement.tagName === 'INPUT' ||
+        activeElement.tagName === 'TEXTAREA' ||
         activeElement.tagName === 'SELECT')) {
         return true;
     }
-    
+
     return false;
 }
 
@@ -852,7 +852,7 @@ let consultorCache = {
 async function silentDataRefresh() {
     try {
         const oldAssignmentsCount = userAssignments.length;
-        
+
         const res = await window.PortalDB.getAllConsultorData();
         if (!res || !res.success || !res.data) {
             console.warn('⚠️ No se pudieron obtener los datos actualizados del consultor');
@@ -860,45 +860,45 @@ async function silentDataRefresh() {
         }
 
         window.PortalDB.prefillConsultorCacheFromAllData(res.data);
-        
+
         // Sincronizar consultorCache con la caché del PortalDB recién cargada
         consultorCache.companies = window.PortalDB.cache.companies || {};
         consultorCache.supports = window.PortalDB.cache.supports || {};
         consultorCache.modules = window.PortalDB.cache.modules || {};
         consultorCache.projects = window.PortalDB.cache.projects || {};
-        
+
         // reports
         consultorCache.reports = Object.values(window.PortalDB.cache.reports || {});
 
         // Support Assignments
         const supportAssignments = Object.values(window.PortalDB.cache.assignments || {});
-        
+
         // Project Assignments
         const projectAssignmentsArray = Object.values(window.PortalDB.cache.projectAssignments || {});
-        
+
         // Task Assignments
         const taskAssignmentsArray = Object.values(window.PortalDB.cache.taskAssignments || {});
-        
+
         const combinedAssignments = [
-            ...supportAssignments.map(a => ({...a, assignmentType: 'support'})),
-            ...projectAssignmentsArray.map(a => ({...a, assignmentType: 'project'})),
-            ...taskAssignmentsArray.map(a => ({...a, assignmentType: 'task'}))
+            ...supportAssignments.map(a => ({ ...a, assignmentType: 'support' })),
+            ...projectAssignmentsArray.map(a => ({ ...a, assignmentType: 'project' })),
+            ...taskAssignmentsArray.map(a => ({ ...a, assignmentType: 'task' }))
         ];
-        
+
         userAssignments = combinedAssignments;
-        
+
         updateCountersOnly();
-        
+
         if (combinedAssignments.length > oldAssignmentsCount) {
             if (window.NotificationUtils) {
                 window.NotificationUtils.info('Tienes nuevas asignaciones disponibles', 3000);
             }
         }
-        
+
         // Sincronizar reportes y actualizar grid/historial en segundo plano solo si hay evento pendiente
         const currentViewEl = document.querySelector('.consultor-sidebar .menu-item.active');
         const currentView = currentViewEl ? currentViewEl.dataset.view : 'timesheet';
-        
+
         if (currentView === 'timesheet') {
             if (activeDetailPopover || activeDetailBackdrop || document.getElementById('tsDetailModalBackdrop')) {
                 console.log('⏳ Editor de detalle abierto, posponiendo sincronización de timesheet en segundo plano...');
@@ -916,7 +916,7 @@ async function silentDataRefresh() {
                 await renderHistorial();
             }
         }
-        
+
     } catch (error) {
         console.error('Error en actualización silenciosa:', error);
     }
@@ -931,18 +931,18 @@ async function updateCountersOnly() {
         if (assignmentsCount) {
             assignmentsCount.textContent = userAssignments.length;
         }
-        
+
         const allReports = consultorCache.reports || [];
-        
+
         const rejectedReports = allReports.filter(
             r => r.userId === currentUser.userId && r.status === 'Rechazado'
         );
-        
+
         const rejectedCount = document.getElementById('rejectedReportsCount');
         if (rejectedCount) {
             rejectedCount.textContent = rejectedReports.length;
         }
-        
+
     } catch (error) {
         console.error('Error actualizando contadores:', error);
     }
@@ -951,13 +951,13 @@ async function updateCountersOnly() {
 // === GESTIÓN DE ASIGNACIONES ===
 async function loadUserAssignments() {
     console.log('🔄 Cargando asignaciones para usuario:', currentUser.userId);
-    
+
     // Mostrar overlay de carga
     const overlay = document.getElementById('loadingSpinner');
     const loadingState = document.getElementById('portalLoadingState');
     const errorCard = document.getElementById('portalLoadingErrorCard');
     const mainContent = document.getElementById('mainContent');
-    
+
     // Si el overlay ya está visible (porque estamos reintentando tras un error),
     // mostramos el spinner y ocultamos el mensaje de error.
     if (overlay && overlay.style.display === 'flex') {
@@ -972,7 +972,7 @@ async function loadUserAssignments() {
 
     try {
         let supportAssignmentsData, allProjectAssignments, allTaskAssignments, companiesList, supportsList, modulesList, projectsList, allReportsList;
-        
+
         // Intentar leer de los datos precargados desde el login
         const prefetchedRaw = localStorage.getItem('arvic_consultor_prefetched_data');
         let parsed = null;
@@ -983,7 +983,7 @@ async function loadUserAssignments() {
                 console.error('Error parsing prefetched data:', e);
             }
         }
-        
+
         // Validar que los datos precargados existan y sean frescos (menos de 30 segundos)
         if (parsed && parsed.timestamp && (Date.now() - parsed.timestamp < 30000)) {
             console.log('⚡ Usando datos precargados desde el login (Consultor)...');
@@ -995,7 +995,7 @@ async function loadUserAssignments() {
             modulesList = parsed.modulesList;
             projectsList = parsed.projectsList;
             allReportsList = parsed.allReportsList;
-            
+
             // Consumido, borrar para próximas recargas normales (F5)
             localStorage.removeItem('arvic_consultor_prefetched_data');
         } else {
@@ -1003,12 +1003,12 @@ async function loadUserAssignments() {
             const res = await window.PortalDB.getAllConsultorData();
             if (res && res.success && res.data) {
                 window.PortalDB.prefillConsultorCacheFromAllData(res.data);
-                
+
                 companiesList = Object.values(window.PortalDB.cache.companies || {});
                 supportsList = Object.values(window.PortalDB.cache.supports || {});
                 modulesList = Object.values(window.PortalDB.cache.modules || {});
                 projectsList = Object.values(window.PortalDB.cache.projects || {});
-                
+
                 supportAssignmentsData = Object.values(window.PortalDB.cache.assignments || {});
                 allProjectAssignments = Object.values(window.PortalDB.cache.projectAssignments || {});
                 allTaskAssignments = Object.values(window.PortalDB.cache.taskAssignments || {});
@@ -1017,7 +1017,7 @@ async function loadUserAssignments() {
                 throw new Error(res.message || 'Error al obtener datos del consultor');
             }
         }
-        
+
         // Cache these for instant lookup
         consultorCache.companies = {};
         if (Array.isArray(companiesList)) {
@@ -1025,74 +1025,74 @@ async function loadUserAssignments() {
                 consultorCache.companies[c.id || c.companyId] = c;
             });
         }
-        
+
         consultorCache.supports = {};
         if (Array.isArray(supportsList)) {
             supportsList.forEach(s => {
                 consultorCache.supports[s.id || s.supportId] = s;
             });
         }
-        
+
         consultorCache.modules = {};
         if (Array.isArray(modulesList)) {
             modulesList.forEach(m => {
                 consultorCache.modules[m.id || m.moduleId] = m;
             });
         }
-        
+
         consultorCache.projects = {};
         if (Array.isArray(projectsList)) {
             projectsList.forEach(p => {
                 consultorCache.projects[p.id || p.projectId] = p;
             });
         }
-        
+
         consultorCache.reports = Array.isArray(allReportsList) ? allReportsList : Object.values(allReportsList || {});
 
         // Support Assignments
-        const supportAssignments = Array.isArray(supportAssignmentsData) 
-            ? supportAssignmentsData 
+        const supportAssignments = Array.isArray(supportAssignmentsData)
+            ? supportAssignmentsData
             : Object.values(supportAssignmentsData || {});
-        
+
         // Project Assignments
         const projectAssignmentsArray = Array.isArray(allProjectAssignments)
             ? allProjectAssignments
             : Object.values(allProjectAssignments || {});
-            
+
         const userProjectAssignments = projectAssignmentsArray.filter(pa => {
             const assignmentUserId = pa.consultorId || pa.userId;
             return assignmentUserId === currentUser.userId && (pa.isActive !== false);
         });
-        
+
         // Task Assignments
         const taskAssignmentsArray = Array.isArray(allTaskAssignments)
             ? allTaskAssignments
             : Object.values(allTaskAssignments || {});
-            
+
         const userTaskAssignments = taskAssignmentsArray.filter(ta => {
             const assignmentUserId = ta.consultorId || ta.userId;
             return assignmentUserId === currentUser.userId && (ta.isActive !== false);
         });
-        
+
         // Combinar
         userAssignments = [
-            ...supportAssignments.map(a => ({...a, assignmentType: 'support'})),
-            ...userProjectAssignments.map(a => ({...a, assignmentType: 'project'})),
-            ...userTaskAssignments.map(a => ({...a, assignmentType: 'task'}))
+            ...supportAssignments.map(a => ({ ...a, assignmentType: 'support' })),
+            ...userProjectAssignments.map(a => ({ ...a, assignmentType: 'project' })),
+            ...userTaskAssignments.map(a => ({ ...a, assignmentType: 'task' }))
         ];
-        
+
         console.log('📊 Asignaciones cargadas y cacheadas:', {
             support: supportAssignments.length,
             projects: userProjectAssignments.length,
             tasks: userTaskAssignments.length,
             total: userAssignments.length
         });
-        
+
         // Render lists and update UI
         updateAssignmentsList();
         updateCountersOnly();
         updateNotificationBadge();
-        
+
         setTimeout(() => {
             updateRejectedReportsSection();
         }, 100);
@@ -1294,7 +1294,7 @@ function updateAssignmentsCount() {
 async function openCreateReportModal(assignmentId) {  // ✅ Agregar async
     try {
         currentAssignmentId = assignmentId;
-        
+
         const assignment = userAssignments.find(a => {
             if (a.assignmentType === 'support') {
                 return a.assignmentId === assignmentId;
@@ -1305,28 +1305,28 @@ async function openCreateReportModal(assignmentId) {  // ✅ Agregar async
             }
             return false;
         });
-        
+
         if (!assignment) {
             showError('Asignación no encontrada');
             return;
         }
-        
+
         console.log('✅ Asignación encontrada:', assignment);
-        
+
         // ✅ Agregar await
         const company = await window.PortalDB.getCompany(assignment.companyId);
         const module = await window.PortalDB.getModule(assignment.moduleId);
-        
+
         // NUEVO: Llenar información del empleado
         const employeeDisplay = document.getElementById('employeeDisplay');
         if (employeeDisplay) {
             employeeDisplay.innerHTML = `${currentUser.name} (ID: ${currentUser.userId})`;
         }
-        
+
         const assignmentInfoElement = document.getElementById('selectedAssignmentInfo');
         if (assignmentInfoElement) {
             let assignmentDetails = '';
-            
+
             if (assignment.assignmentType === 'project') {
                 // ✅ Agregar await
                 const project = await window.PortalDB.getProject(assignment.projectId);
@@ -1336,11 +1336,11 @@ async function openCreateReportModal(assignmentId) {  // ✅ Agregar async
                     <p><strong>Proyecto:</strong> ${project?.name || 'No encontrado'}</p>
                     <p><strong>Módulo:</strong> ${module?.name || 'No encontrado'}</p>
                 `;
-            } 
+            }
             else if (assignment.assignmentType === 'task') {
                 // ✅ Agregar await
                 const support = await window.PortalDB.getSupport(assignment.linkedSupportId);
-                
+
                 assignmentDetails = `
                     <h4><i class="fa-solid fa-tasks"></i> Tarea</h4>
                     <p><strong>Empresa:</strong> ${company?.name || 'No encontrada'}</p>
@@ -1358,16 +1358,16 @@ async function openCreateReportModal(assignmentId) {  // ✅ Agregar async
                     <p><strong>Módulo:</strong> ${module?.name || 'No encontrado'}</p>
                 `;
             }
-            
+
             assignmentInfoElement.innerHTML = assignmentDetails;
         }
-        
+
         document.getElementById('reportForm').reset();
         const today = new Date().toISOString().split('T')[0];
         document.getElementById('reportDate').value = today;
-        
+
         openModal('createReportModal');
-        
+
     } catch (error) {
         console.error('Error en openCreateReportModal:', error);
         showError('Error al abrir modal de ticket: ' + error.message);
@@ -1383,7 +1383,7 @@ function getAssignmentDisplayInfo(assignmentId) {
         module: null,
         displayData: null
     };
-    
+
     try {
         // 1️⃣ BUSCAR EN ASIGNACIONES DE SOPORTE PRIMERO
         const supportAssignment = window.PortalDB.getAssignment(assignmentId);
@@ -1393,7 +1393,7 @@ function getAssignmentDisplayInfo(assignmentId) {
             assignmentInfo.specificInfo = window.PortalDB.getSupport(supportAssignment.supportId);
             assignmentInfo.module = window.PortalDB.getModule(supportAssignment.moduleId);
             assignmentInfo.assignmentType = 'support';
-            
+
             // Datos para mostrar (igual que en tu dashboard)
             assignmentInfo.displayData = {
                 typeIcon: '<i class="fa-solid fa-headset"></i>',
@@ -1412,7 +1412,7 @@ function getAssignmentDisplayInfo(assignmentId) {
                 assignmentInfo.specificInfo = window.PortalDB.getProject(projectAssignment.projectId);
                 assignmentInfo.module = window.PortalDB.getModule(projectAssignment.moduleId);
                 assignmentInfo.assignmentType = 'project';
-                
+
                 // Datos para mostrar (igual que en tu dashboard)
                 assignmentInfo.displayData = {
                     typeIcon: '<i class="fa-solid fa-folder-open"></i>',
@@ -1427,18 +1427,18 @@ function getAssignmentDisplayInfo(assignmentId) {
     } catch (error) {
         console.error('Error obteniendo información de asignación:', error);
     }
-    
+
     return assignmentInfo;
 }
 
 async function handleCreateReport(event) {
     event.preventDefault();
-    
+
     try {
         const modal = event.target.closest('.modal');
         const isEditing = modal?.dataset.isEditing === 'true';
         const editingReportId = modal?.dataset.editingReportId;
-        
+
         // Obtener datos del formulario
         const formData = {
             title: document.getElementById('reportTitle')?.value?.trim(),
@@ -1446,39 +1446,39 @@ async function handleCreateReport(event) {
             hours: parseFloat(document.getElementById('reportHours')?.value),
             reportDate: document.getElementById('reportDate')?.value
         };
-        
+
         // Validaciones comunes
         if (!formData.title || !formData.description || !formData.hours || !formData.reportDate) {
             showError('Todos los campos son obligatorios');
             return;
         }
-        
+
         if (formData.hours <= 0 || formData.hours > 24) {
             showError('Las horas deben estar entre 0.5 y 24');
             return;
         }
-        
+
         if (isEditing && editingReportId) {
             // ============================================================================
             // MODO EDICIÓN: SOLO GUARDAR CAMBIOS, NO REENVIAR
             // ============================================================================
             console.log('Guardando cambios en reporte rechazado:', editingReportId);
-            
+
             const result = await editRejectedReport(editingReportId, {
                 title: formData.title,
                 description: formData.description,
                 hours: formData.hours,
                 date: formData.reportDate
             });
-            
+
             if (result.success) {
                 cleanupEditingMode(modal);
                 closeModal('createReportModal');
-                
+
                 if (window.NotificationUtils) {
                     window.NotificationUtils.success('<i class="fa-solid fa-pencil-alt"></i> Cambios guardados. Puedes reenviar el ticket cuando estés listo.');
                 }
-                
+
                 setTimeout(() => {
                     loadUserAssignments();
                     if (typeof updateRejectedReportsSection === 'function') {
@@ -1486,17 +1486,17 @@ async function handleCreateReport(event) {
                     }
                 }, 500);
             }
-            
+
         } else {
             // ============================================================================
             // MODO CREACIÓN: CREAR REPORTE NUEVO NORMAL
             // ============================================================================
-            
+
             if (!currentAssignmentId) {
                 showError('No se ha seleccionado una asignación');
                 return;
             }
-            
+
             const assignment = userAssignments.find(a => {
                 if (a.assignmentType === 'support') return a.assignmentId === currentAssignmentId;
                 if (a.assignmentType === 'project') return a.projectAssignmentId === currentAssignmentId;
@@ -1511,14 +1511,14 @@ async function handleCreateReport(event) {
 
             // ✅ GENERAR reportId único
             const reportId = 'REP' + Math.random().toString(36).substring(2, 6).toUpperCase() + Date.now().toString().slice(-4);
-            
+
             const reportData = {
-                reportId: reportId, 
+                reportId: reportId,
                 userId: currentUser.userId,
                 assignmentId: currentAssignmentId,
-                assignmentType: assignment.assignmentType,  
-                companyId: assignment.companyId,            
-                moduleId: assignment.moduleId,            
+                assignmentType: assignment.assignmentType,
+                companyId: assignment.companyId,
+                moduleId: assignment.moduleId,
                 title: formData.title,
                 description: formData.description,
                 hours: formData.hours,
@@ -1532,18 +1532,18 @@ async function handleCreateReport(event) {
             } else if (assignment.assignmentType === 'task') {
                 reportData.linkedSupportId = assignment.linkedSupportId;
             }
-            
+
             console.log('Creando reporte nuevo:', reportData);
-            
+
             const result = await window.PortalDB.createReport(reportData);
-            
+
             if (result.success) {
                 if (window.NotificationUtils) {
                     window.NotificationUtils.success('¡Ticket creado exitosamente!');
                 }
-                
+
                 closeModal('createReportModal');
-                
+
                 setTimeout(() => {
                     loadUserAssignments();
                     if (typeof updateRejectedReportsSection === 'function') {
@@ -1554,7 +1554,7 @@ async function handleCreateReport(event) {
                 showError('Error al crear ticket: ' + result.message);
             }
         }
-        
+
     } catch (error) {
         console.error('Error en handleCreateReport:', error);
         showError('Error al procesar ticket: ' + error.message);
@@ -1563,18 +1563,18 @@ async function handleCreateReport(event) {
 
 function cleanupEditingMode(modal) {
     if (!modal) return;
-    
+
     try {
         // Limpiar marcadores de edición
         modal.dataset.isEditing = 'false';
         modal.dataset.editingReportId = '';
-        
+
         // Restaurar título original
         const modalTitle = modal.querySelector('.modal-title');
         if (modalTitle) {
             modalTitle.textContent = '<i class="fa-solid fa-file-alt"></i> Crear Ticket de Horas';
         }
-        
+
         // Restaurar botón original
         const submitButton = modal.querySelector('button[type="submit"]');
         if (submitButton) {
@@ -1583,24 +1583,24 @@ function cleanupEditingMode(modal) {
             submitButton.style.borderColor = '';
             submitButton.classList.remove('editing-mode');
         }
-        
+
         // Remover contenedores de edición
         const infoContainer = modal.querySelector('.editing-info');
         if (infoContainer) {
             infoContainer.remove();
         }
-        
+
         const feedbackContainer = modal.querySelector('.rejection-feedback');
         if (feedbackContainer) {
             feedbackContainer.remove();
         }
-        
+
     } catch (error) {
         console.error('Error limpiando modo edición:', error);
     }
 }
 
-async function viewAssignmentReports(assignmentId) {  
+async function viewAssignmentReports(assignmentId) {
     try {
         const assignment = userAssignments.find(a => {
             if (a.assignmentType === 'support') return a.assignmentId === assignmentId;
@@ -1608,23 +1608,23 @@ async function viewAssignmentReports(assignmentId) {
             if (a.assignmentType === 'task') return a.taskAssignmentId === assignmentId;
             return false;
         });
-        
+
         if (!assignment) {
             showError('Asignación no encontrada');
             return;
         }
-        
+
         // ✅ Agregar await
         const company = await window.PortalDB.getCompany(assignment.companyId);
         const module = await window.PortalDB.getModule(assignment.moduleId);
-        
+
         const reportsData = await window.PortalDB.getReportsByAssignment(assignmentId);
         const reports = normalizeReports(reportsData);
-        
+
         const assignmentInfoElement = document.getElementById('assignmentReportsInfo');
         if (assignmentInfoElement) {
             let assignmentDetails = '';
-            
+
             if (assignment.assignmentType === 'project') {
                 // ✅ Agregar await
                 const project = await window.PortalDB.getProject(assignment.projectId);
@@ -1661,10 +1661,10 @@ async function viewAssignmentReports(assignmentId) {
                     </div>
                 `;
             }
-            
+
             assignmentInfoElement.innerHTML = assignmentDetails;
         }
-        
+
         // Mostrar lista de reportes...
         const reportsListElement = document.getElementById('reportsList');
         if (reportsListElement) {
@@ -1678,9 +1678,9 @@ async function viewAssignmentReports(assignmentId) {
                 `;
             } else {
                 reportsListElement.innerHTML = '<h4><i class="fa-solid fa-chart-line"></i> Tickets Enviados</h4>';
-                
+
                 reports.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-                
+
                 reports.forEach(report => {
                     const reportDiv = document.createElement('div');
                     reportDiv.className = 'report-item';
@@ -1713,11 +1713,11 @@ async function viewAssignmentReports(assignmentId) {
                 });
             }
         }
-        
+
         if (window.ModalUtils) {
             window.ModalUtils.open('viewReportsModal');
         }
-        
+
     } catch (error) {
         console.error('Error en viewAssignmentReports:', error);
         showError('Error al ver reportes: ' + error.message);
@@ -1732,25 +1732,25 @@ function closeModal(modalId) {
         if (modal) {
             // Animación de salida
             modal.style.animation = 'fadeOut 0.3s ease';
-            
+
             setTimeout(() => {
                 modal.style.display = 'none';
                 modal.style.animation = '';
-                
+
                 // Restaurar scroll del body
                 document.body.style.overflow = 'auto';
-                
+
                 // Limpiar formularios
                 const forms = modal.querySelectorAll('form');
                 forms.forEach(form => form.reset());
             }, 300);
         }
-        
+
         // Limpiar variables de estado
         if (modalId === 'createReportModal') {
             currentAssignmentId = null;
         }
-        
+
     } catch (error) {
         console.error('Error en closeModal:', error);
     }
@@ -1762,10 +1762,10 @@ function openModal(modalId) {
         const modal = document.getElementById(modalId);
         if (modal) {
             modal.style.display = 'block';
-            
+
             // Prevenir scroll del body cuando el modal está abierto
             document.body.style.overflow = 'hidden';
-            
+
             // Focus en el primer input del modal
             const firstInput = modal.querySelector('input, select, textarea');
             if (firstInput) {
@@ -1799,17 +1799,17 @@ function openProjectReportModal(projectAssignmentId) {
 
 async function viewProjectDetails(projectAssignmentId) {  // ✅ Agregar async
     const assignment = userAssignments.find(a => a.projectAssignmentId === projectAssignmentId);
-    
+
     if (!assignment) {
         window.NotificationUtils.error('No se encontró la asignación del proyecto');
         return;
     }
-    
+
     // ✅ Agregar await
     const project = await window.PortalDB.getProject(assignment.projectId);
     const company = await window.PortalDB.getCompany(assignment.companyId);
     const module = await window.PortalDB.getModule(assignment.moduleId);
-    
+
     const details = `
    DETALLES DEL PROYECTO
 ════════════════════════════
@@ -1820,7 +1820,7 @@ async function viewProjectDetails(projectAssignmentId) {  // ✅ Agregar async
    Fecha de asignación: ${window.DateUtils.formatDate(assignment.createdAt)}
    ID de asignación: ${assignment.projectAssignmentId}
     `;
-    
+
     if (window.ModalUtils && window.ModalUtils.showInfo) {
         window.ModalUtils.showInfo('Detalles del Proyecto', details);
     } else {
@@ -1848,14 +1848,14 @@ async function loadRejectedReports() {
         // ✅ CORRECCIÓN: Convertir a array si viene como objeto
         const allReportsData = await window.PortalDB.getReports();
         const allReports = normalizeReports(allReportsData);
-        
-        const rejectedReports = allReports.filter(r => 
+
+        const rejectedReports = allReports.filter(r =>
             r.userId === currentUser.userId && r.status === 'Rechazado'
         );
-        
+
         console.log('📋 Reportes rechazados encontrados:', rejectedReports.length);
         return rejectedReports;
-        
+
     } catch (error) {
         console.error('Error cargando reportes rechazados:', error);
         return [];
@@ -1872,34 +1872,34 @@ async function editRejectedReport(reportId, updateData) {  // ✅ Agregar async
         if (!currentUser || !window.PortalDB) {
             throw new Error('Usuario no autenticado o PortalDB no disponible');
         }
-        
+
         // ✅ Buscar el reporte correctamente en MongoDB
         const allReportsData = await window.PortalDB.getReports();
         const allReports = normalizeReports(allReportsData);
-        
+
         const report = allReports.find(r => r.reportId === reportId);
-        
+
         if (!report) {
             throw new Error('Reporte no encontrado');
         }
-        
+
         if (report.userId !== currentUser.userId) {
             throw new Error('No tienes permisos para editar este reporte');
         }
-        
+
         if (report.status !== 'Rechazado') {
             throw new Error('Solo se pueden editar reportes rechazados');
         }
-        
+
         // Validaciones
         if (!updateData.title || !updateData.description || !updateData.hours || !updateData.date) {
             throw new Error('Todos los campos son obligatorios');
         }
-        
+
         if (updateData.hours < 0.5 || updateData.hours > 24) {
             throw new Error('Las horas deben estar entre 0.5 y 24');
         }
-        
+
         // ✅ Actualizar el reporte en MongoDB
         const result = await window.PortalDB.updateReport(reportId, {
             title: updateData.title,
@@ -1909,14 +1909,14 @@ async function editRejectedReport(reportId, updateData) {  // ✅ Agregar async
             // NO cambiar el status aquí, eso lo hace resubmitReport
             updatedAt: new Date().toISOString()
         });
-        
+
         if (result.success) {
             console.log('✅ Cambios guardados en reporte rechazado:', reportId);
             return result;
         } else {
             throw new Error(result.message);
         }
-        
+
     } catch (error) {
         console.error('❌ Error editando reporte:', error);
         return { success: false, message: error.message };
@@ -1933,50 +1933,50 @@ async function resubmitRejectedReport(reportId) {  // ✅ Agregar async
         if (!currentUser || !window.PortalDB) {
             throw new Error('Usuario no autenticado o PortalDB no disponible');
         }
-        
+
         // ✅ Buscar el reporte correctamente en MongoDB
         const allReportsData = await window.PortalDB.getReports();
         const allReports = normalizeReports(allReportsData);
-        
+
         const report = allReports.find(r => r.reportId === reportId);
-        
+
         if (!report) {
             throw new Error('Ticket no encontrado');
         }
-        
+
         if (report.userId !== currentUser.userId) {
             throw new Error('No tienes permisos para reenviar este ticket');
         }
-        
+
         if (report.status !== 'Rechazado') {
             throw new Error('Solo se pueden reenviar reportes rechazados');
         }
-        
+
         // ✅ Reenviar el reporte (cambiar status a "Pendiente" o "Resubmitted")
         const result = await window.PortalDB.updateReport(reportId, {
             status: 'Pendiente',  // O "Resubmitted" si prefieres
             resubmittedAt: new Date().toISOString(),
             updatedAt: new Date().toISOString()
         });
-        
+
         if (result.success) {
             console.log('✅ Reporte reenviado:', reportId);
-            
+
             if (window.NotificationUtils) {
                 window.NotificationUtils.success('Ticket reenviado al administrador para revisión');
             }
-            
+
             // Actualizar la vista
             setTimeout(() => {
                 loadUserAssignments();
                 updateRejectedReportsSection();
             }, 500);
-            
+
             return result;
         } else {
             throw new Error(result.message);
         }
-        
+
     } catch (error) {
         console.error('❌ Error reenviando reporte:', error);
         if (window.NotificationUtils) {
@@ -1994,21 +1994,21 @@ async function resubmitRejectedReport(reportId) {  // ✅ Agregar async
 async function openEditRejectedReportModal(reportId) {
     try {
         console.log('🔍 Buscando ticket rechazado:', reportId);
-        
+
         // Buscar en MongoDB
         const allReportsData = await window.PortalDB.getReports();
         const allReports = normalizeReports(allReportsData);
-        
+
         const report = allReports.find(r => r.reportId === reportId);
-        
+
         if (!report) {
             console.error('❌ Ticket no encontrado:', reportId);
             showError('Ticket no encontrado');
             return;
         }
-        
+
         console.log('✅ Ticket encontrado:', report);
-        
+
         // Buscar la asignación completa
         const assignment = userAssignments.find(a => {
             if (report.assignmentType === 'support') return a.assignmentId === report.assignmentId;
@@ -2016,34 +2016,34 @@ async function openEditRejectedReportModal(reportId) {
             if (report.assignmentType === 'task') return a.taskAssignmentId === report.assignmentId;
             return false;
         });
-        
+
         if (!assignment) {
             console.error('❌ Asignación no encontrada para el reporte');
             showError('No se encontró la asignación asociada al ticket');
             return;
         }
-        
+
         console.log('✅ Asignación encontrada:', assignment);
-        
+
         // Configurar el modal
         currentAssignmentId = report.assignmentId;
         const modal = document.getElementById('createReportModal');
-        
+
         // ✅ CARGAR INFORMACIÓN DE LA ASIGNACIÓN EN EL MODAL (en lugar de loadAssignmentInfoInModal)
         const company = await window.PortalDB.getCompany(assignment.companyId);
         const module = await window.PortalDB.getModule(assignment.moduleId);
-        
+
         // Llenar información del empleado
         const employeeDisplay = document.getElementById('employeeDisplay');
         if (employeeDisplay) {
             employeeDisplay.innerHTML = `${currentUser.name} (ID: ${currentUser.userId})`;
         }
-        
+
         // Llenar información de la asignación
         const assignmentInfoElement = document.getElementById('selectedAssignmentInfo');
         if (assignmentInfoElement) {
             let assignmentDetails = '';
-            
+
             if (assignment.assignmentType === 'project') {
                 const project = await window.PortalDB.getProject(assignment.projectId);
                 assignmentDetails = `
@@ -2069,32 +2069,32 @@ async function openEditRejectedReportModal(reportId) {
                     <p><strong>Módulo:</strong> ${module?.name || 'No encontrado'}</p>
                 `;
             }
-            
+
             assignmentInfoElement.innerHTML = assignmentDetails;
         }
-        
+
         // Pre-cargar datos del reporte
         document.getElementById('reportTitle').value = report.title || '';
         document.getElementById('reportDescription').value = report.description || '';
         document.getElementById('reportHours').value = report.hours || '';
         document.getElementById('reportDate').value = report.date ? report.date.split('T')[0] : '';
-        
+
         // Marcar el modal como modo edición
         modal.dataset.isEditing = 'true';
         modal.dataset.editingReportId = reportId;
-        
+
         // Cambiar el título del modal
         const modalTitle = modal.querySelector('.modal-title');
         if (modalTitle) {
             modalTitle.innerHTML = '<i class="fa-solid fa-edit"></i> Editar Ticket Rechazado';
         }
-        
+
         // Cambiar el texto del botón submit
         const submitBtn = modal.querySelector('.btn-submit');
         if (submitBtn) {
             submitBtn.innerHTML = '<i class="fa-solid fa-save"></i> Guardar Cambios';
         }
-        
+
         // Agregar feedback del admin si existe
         if (report.feedback) {
             const feedbackHtml = `
@@ -2105,19 +2105,19 @@ async function openEditRejectedReportModal(reportId) {
                     <p style="margin: 10px 0 0 0; color: var(--gray-700);">${report.feedback}</p>
                 </div>
             `;
-            
+
             // Insertar antes del primer form-section
             const firstSection = modal.querySelector('.form-section');
             if (firstSection) {
                 firstSection.insertAdjacentHTML('beforebegin', feedbackHtml);
             }
         }
-        
+
         // Mostrar el modal
         modal.style.display = 'flex';
-        
+
         console.log('✅ Modal abierto en modo edición');
-        
+
     } catch (error) {
         console.error('❌ Error abriendo modal de edición:', error);
         showError('Error al abrir ticket: ' + error.message);
@@ -2134,15 +2134,15 @@ async function quickResubmitReport(reportId) {  // ✅ Agregar async
     if (!confirm('¿Estás seguro de que quieres reenviar este ticket al administrador para nueva revisión?\n\nEl reporte cambiará de estado "Rechazado" a "Pendiente".')) {
         return;
     }
-    
+
     const result = await resubmitRejectedReport(reportId);  // ✅ Agregar await
-    
+
     if (result.success) {
         // Mensaje más claro
         if (window.NotificationUtils) {
             window.NotificationUtils.success('<i class="fa-solid fa-redo"></i> Reporte reenviado exitosamente. El administrador lo revisará nuevamente.');
         }
-        
+
         // Actualizar la vista
         setTimeout(() => {
             if (typeof loadUserAssignments === 'function') {
@@ -2172,19 +2172,19 @@ async function updateRejectedReportsSection() {
 
     try {
         console.log('Iniciando updateRejectedReportsSection...');
-        
+
         const rejectedReports = await loadRejectedReports();
         console.log('Reportes rechazados cargados:', rejectedReports);
         console.log('Cantidad:', rejectedReports.length);
-        
+
         const container = document.getElementById('rejectedReportsSection');
         console.log('Contenedor encontrado:', container);
-        
+
         if (!container) {
             console.log('Contenedor de reportes rechazados no encontrado');
             return;
         }
-        
+
         if (rejectedReports.length === 0) {
             console.log('No hay reportes rechazados, ocultando sección');
             container.style.display = 'none';
@@ -2193,7 +2193,7 @@ async function updateRejectedReportsSection() {
 
         console.log('Mostrando sección de reportes rechazados');
         container.style.display = 'block';
-        
+
         const rejectedContainer = document.getElementById('rejectedReportsContainer');
         console.log('Contenedor de cards:', rejectedContainer);
 
@@ -2201,7 +2201,7 @@ async function updateRejectedReportsSection() {
             console.log('No se encontró rejectedReportsContainer');
             return;
         }
-        
+
         rejectedContainer.innerHTML = '';
 
         console.log('Renderizando', rejectedReports.length, 'tarjetas...');
@@ -2220,12 +2220,12 @@ async function updateRejectedReportsSection() {
             badge.textContent = rejectedReports.length;
             console.log('Badge actualizado:', rejectedReports.length);
         }
-        
+
     } catch (error) {
         console.error('Error en updateRejectedReportsSection:', error);
         console.error('Stack:', error.stack);
     } finally {
-        isUpdatingRejectedReports = false; 
+        isUpdatingRejectedReports = false;
         console.log('✅ Lock liberado');
     }
 }
@@ -2237,38 +2237,38 @@ async function updateRejectedReportsSection() {
 
 async function renderRejectedReportCard(report) {
     console.log('🎨 Iniciando renderizado de tarjeta para:', report.reportId);
-    
+
     const card = document.createElement('div');
     card.className = 'rejected-report-card';
-    
+
     console.log('📋 Buscando asignación para:', report.assignmentId, 'tipo:', report.assignmentType);
-    
+
     const assignment = userAssignments.find(a => {
         if (report.assignmentType === 'support') return a.assignmentId === report.assignmentId;
         if (report.assignmentType === 'project') return a.projectAssignmentId === report.assignmentId;
         if (report.assignmentType === 'task') return a.taskAssignmentId === report.assignmentId;
         return false;
     });
-    
+
     console.log('✅ Asignación encontrada:', assignment);
-    
+
     if (!assignment) {
         console.log('⚠️ No se encontró asignación para el reporte rechazado');
     }
-    
+
     const company = assignment ? await window.PortalDB.getCompany(assignment.companyId) : null;
     console.log('🏢 Company:', company);
-    
+
     const module = assignment ? await window.PortalDB.getModule(assignment.moduleId) : null;
     console.log('🧩 Module:', module);
-    
+
     let typeInfo = '';
-    
+
     if (report.assignmentType === 'support' && assignment) {
         console.log('🔧 Cargando info de soporte...');
         const support = await window.PortalDB.getSupport(assignment.supportId);
         console.log('🛠️ Support:', support);
-        
+
         typeInfo = `
             <p><strong><i class="fa-solid fa-headset"></i> Soporte:</strong> ${support?.name || 'Soporte no encontrado'}</p>
             <p><strong><i class="fa-solid fa-puzzle-piece"></i> Módulo:</strong> ${module?.name || 'Módulo no encontrado'}</p>
@@ -2277,7 +2277,7 @@ async function renderRejectedReportCard(report) {
         console.log('📂 Cargando info de proyecto...');
         const project = await window.PortalDB.getProject(assignment.projectId);
         console.log('📊 Project:', project);
-        
+
         typeInfo = `
             <p><strong><i class="fa-solid fa-diagram-project"></i> Proyecto:</strong> ${project?.name || 'Proyecto no encontrado'}</p>
             <p><strong><i class="fa-solid fa-puzzle-piece"></i> Módulo:</strong> ${module?.name || 'Módulo no encontrado'}</p>
@@ -2286,20 +2286,20 @@ async function renderRejectedReportCard(report) {
         console.log('📋 Cargando info de tarea...');
         const support = await window.PortalDB.getSupport(assignment.linkedSupportId);
         console.log('🛠️ Linked Support:', support);
-        
+
         typeInfo = `
             <p><strong><i class="fa-solid fa-tasks"></i> Tarea vinculada a:</strong> ${support?.name || 'Soporte no encontrado'}</p>
             <p><strong><i class="fa-solid fa-puzzle-piece"></i> Módulo:</strong> ${module?.name || 'Módulo no encontrado'}</p>
         `;
     }
-    
-    const typeLabel = report.assignmentType === 'support' ? 'SOPORTE' : 
-                     report.assignmentType === 'project' ? 'PROYECTO' : 'TAREA';
-    const typeClass = report.assignmentType === 'support' ? 'badge-support' : 
-                     report.assignmentType === 'project' ? 'badge-project' : 'badge-task';
-    
+
+    const typeLabel = report.assignmentType === 'support' ? 'SOPORTE' :
+        report.assignmentType === 'project' ? 'PROYECTO' : 'TAREA';
+    const typeClass = report.assignmentType === 'support' ? 'badge-support' :
+        report.assignmentType === 'project' ? 'badge-project' : 'badge-task';
+
     console.log('🎨 Generando HTML de la tarjeta...');
-    
+
     card.innerHTML = `
         <div class="rejected-report-header">
             <div class="rejected-report-title">
@@ -2332,9 +2332,9 @@ async function renderRejectedReportCard(report) {
             </div>
         </div>
     `;
-    
+
     console.log('✅ Tarjeta HTML generada');
-    
+
     return card;
 }
 
@@ -2357,7 +2357,7 @@ function renderRejectionFeedback(report) {
     if (!report.feedback) {
         return '';
     }
-    
+
     return `
         <div class="rejection-feedback" style="
             background: var(--gray-50); 
@@ -2408,13 +2408,13 @@ function normalizeReport(report) {
         ...report,
         // ✅ Asegurar que siempre haya "title"
         title: report.title || report.description?.substring(0, 50) || 'Sin título',
-        
+
         // ✅ Unificar fecha: priorizar reportDate, luego date
         reportDate: report.reportDate || report.date || report.createdAt,
-        
+
         // ✅ También agregar "date" para compatibilidad inversa
         date: report.date || report.reportDate || report.createdAt,
-        
+
         // ✅ Asegurar que hours sea número
         hours: parseFloat(report.hours) || 0
     };
@@ -2424,10 +2424,10 @@ function normalizeReport(report) {
  * Normalizar array de reportes
  */
 function normalizeReports(reports) {
-    const reportsArray = Array.isArray(reports) 
-        ? reports 
+    const reportsArray = Array.isArray(reports)
+        ? reports
         : Object.values(reports || {});
-    
+
     return reportsArray.map(normalizeReport);
 }
 
@@ -2474,6 +2474,92 @@ let currentWeekStart = null; // Date object for Monday of current week
 let timesheetDraft = {}; // { rowId: { rowId, assignmentId, ticket, days: { mon: {hours,detail}, ... } } }
 let activeDetailPopover = null;
 let activeDetailBackdrop = null;
+let consultorPendingTickets = [];
+let consultorTicketHoursMap = {};
+let consultorTicketsLoaded = false;
+let manualTicketRowIds = new Set();
+
+function escapeConsultorAttr(val) {
+    return String(val ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function normalizeTicketKey(code) {
+    return String(code || '').trim().toUpperCase();
+}
+
+async function loadConsultorPendingTickets(force = false) {
+    if (!window.PortalDB || typeof window.PortalDB.getPendingTickets !== 'function') return;
+    if (consultorTicketsLoaded && !force) return;
+    try {
+        const res = await window.PortalDB.getPendingTickets({ status: 'active' });
+        if (res && res.success) {
+            consultorPendingTickets = Array.isArray(res.data) ? res.data : [];
+            consultorTicketHoursMap = res.hoursByTicket || {};
+            consultorTicketsLoaded = true;
+        }
+    } catch (err) {
+        console.warn('No se pudieron cargar tickets pendientes:', err);
+    }
+}
+
+function getAccumulatedHoursForTicket(ticketCode) {
+    const norm = normalizeTicketKey(ticketCode);
+    if (!norm) return { total: 0, weekTotal: 0, rowsCount: 0 };
+
+    let weekDraftHours = 0;
+    let rowsCount = 0;
+    Object.values(timesheetDraft || {}).forEach(r => {
+        if (!r || normalizeTicketKey(r.ticket) !== norm) return;
+        rowsCount++;
+        DAY_KEYS.forEach(dk => {
+            weekDraftHours += Number(r.days?.[dk]?.hours) || 0;
+        });
+    });
+
+    let weekSavedInDbHours = 0;
+    if (currentWeekStart && window.PortalDB?.cache?.reports) {
+        const weekStartStr = toISODate(currentWeekStart);
+        const weekEndStr = toISODate(getSunday(currentWeekStart));
+        Object.values(window.PortalDB.cache.reports).forEach(rep => {
+            if (!rep || rep.status === 'Rechazado') return;
+            const repTicket = (rep.ticket && String(rep.ticket).trim()) || deserializeDescription(rep.description || '').ticket;
+            if (normalizeTicketKey(repTicket) !== norm) return;
+            const dStr = String(rep.reportDate || rep.date || '').split('T')[0];
+            if (dStr >= weekStartStr && dStr <= weekEndStr) {
+                weekSavedInDbHours += Number(rep.hours) || 0;
+            }
+        });
+    }
+
+    const dbTotal = Number(consultorTicketHoursMap?.[norm]?.totalHours || 0);
+    const total = Math.max(weekDraftHours, Number((dbTotal - weekSavedInDbHours + weekDraftHours).toFixed(2)));
+    return {
+        total: Number(total.toFixed(2)),
+        weekTotal: Number(weekDraftHours.toFixed(2)),
+        rowsCount
+    };
+}
+
+function updateTicketAccumulatedBadges() {
+    document.querySelectorAll('.ts-ticket-accum').forEach(el => {
+        const code = el.dataset.ticketCode || '';
+        if (!code) {
+            el.style.display = 'none';
+            return;
+        }
+        const stats = getAccumulatedHoursForTicket(code);
+        el.style.display = 'inline-flex';
+        el.innerHTML = `<i class="fa-solid fa-layer-group"></i> Acum: ${stats.total.toFixed(1)}h`;
+        el.title = stats.rowsCount > 1
+            ? `Horas acumuladas en el ticket ${code} (${stats.rowsCount} filas en esta semana: ${stats.weekTotal.toFixed(1)}h | Total acumulado: ${stats.total.toFixed(1)}h)`
+            : `Horas acumuladas en el ticket ${code}: ${stats.total.toFixed(1)}h`;
+    });
+}
 
 // Funciones de utilidad para codificar/decodificar tickets en la descripción del reporte de MongoDB
 function serializeDescription(ticket, detail) {
@@ -2767,17 +2853,17 @@ function initTimesheetGrid() {
  */
 function navigateWeek(direction) {
     if (!currentWeekStart) currentWeekStart = getMonday(new Date());
-    
+
     // Don't allow navigating to future weeks
     const nextMonday = new Date(currentWeekStart);
     nextMonday.setDate(nextMonday.getDate() + (direction * 7));
-    
+
     const thisMonday = getMonday(new Date());
     if (direction > 0 && nextMonday > thisMonday) return;
-    
+
     // Save current draft before navigating
     saveTimesheetDraft();
-    
+
     currentWeekStart = nextMonday;
     renderTimesheetGrid();
 }
@@ -2915,7 +3001,7 @@ function compressEvidenceImage(file, maxDim = 1600, quality = 0.82) {
 async function renderTimesheetGrid(options = {}) {
     const skipSync = Boolean(options && options.skipSync);
     console.log('📊 Renderizando timesheet semanal...', skipSync ? '(modo rápido local)' : '(sincronizando BD)');
-    
+
     // Sincronizar borradores y reportes desde MongoDB Atlas solo cuando corresponde
     if (!skipSync && window.PortalDB && window.PortalDB.getReportsByUser && currentUser) {
         try {
@@ -2924,25 +3010,25 @@ async function renderTimesheetGrid(options = {}) {
             console.error('Error al sincronizar reportes desde la BD:', e);
         }
     }
-    
+
     if (!currentWeekStart) currentWeekStart = getMonday(new Date());
-    
+
     const sunday = getSunday(currentWeekStart);
     const weekStartStr = toISODate(currentWeekStart);
     const thisMonday = getMonday(new Date());
-    
+
     // Update week navigator display
     const weekRange = document.getElementById('weekRangeDisplay');
     if (weekRange) {
         weekRange.textContent = `${formatShortDate(currentWeekStart)} — ${formatShortDate(sunday)} ${sunday.getFullYear()}`;
     }
-    
+
     // Disable next button if we're on current week
     const nextBtn = document.getElementById('weekNextBtn');
     if (nextBtn) {
         nextBtn.disabled = currentWeekStart >= thisMonday;
     }
-    
+
     // Update date headers
     for (let i = 0; i < 7; i++) {
         const date = new Date(currentWeekStart);
@@ -2950,7 +3036,7 @@ async function renderTimesheetGrid(options = {}) {
         const el = document.getElementById('date' + ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][i]);
         if (el) el.textContent = formatShortDate(date);
     }
-    
+
     // Check if there's an existing timesheet for this week
     const existingTs = window.PortalDB.getTimesheetByWeek(currentUser.userId, weekStartStr);
     const weekStatus = existingTs ? existingTs.status : 'Borrador';
@@ -2973,56 +3059,30 @@ async function renderTimesheetGrid(options = {}) {
     const isReadOnly = isWeekCompletelyLocked;
 
     renderTimesheetPolicyBanner(weekStartStr, weekStatus, win, hasSubmittedInWeek);
-    
+
     // Update status badge
     const statusBadge = document.getElementById('weekStatusBadge');
     if (statusBadge) {
         statusBadge.setAttribute('data-status', weekStatus);
         statusBadge.querySelector('.week-status-text').textContent = weekStatus;
     }
-    
+
+    // Cargar catálogo de tickets pendientes (importados desde Excel) y acumulado por ticket
+    await loadConsultorPendingTickets(!skipSync);
+
     // Solo recargar si es una semana diferente a la que ya tenemos en memoria
+    // Nota: El ticket NO se auto-llena automáticamente; el consultor elige de la lista de pendientes o escribe uno manual.
     if (currentDraftWeek !== weekStartStr) {
         loadTimesheetDraft(weekStartStr, existingTs);
         currentDraftWeek = weekStartStr;
-
-        // Autocompletar tickets vacíos en filas editables precargadas
-        if (!isReadOnly && window.PortalDB && window.PortalDB.getNextTicket) {
-            let ticketUpdated = false;
-            for (const row of Object.values(timesheetDraft)) {
-                if (row && row.assignmentId && !row.ticket) {
-                    const asg = userAssignments.find(a => getAssignmentIdFromObj(a) === row.assignmentId);
-                    if (asg) {
-                        try {
-                            const ticketRes = await window.PortalDB.getNextTicket(
-                                asg.companyId,
-                                row.assignmentId,
-                                asg.projectId,
-                                asg.supportId,
-                                asg.assignmentType
-                            );
-                            if (ticketRes && ticketRes.success && ticketRes.nextTicket) {
-                                row.ticket = ticketRes.nextTicket;
-                                ticketUpdated = true;
-                            }
-                        } catch (e) {
-                            console.error('Error autocompletando ticket inicial:', e);
-                        }
-                    }
-                }
-            }
-            if (ticketUpdated) {
-                saveTimesheetDraft();
-            }
-        }
     }
-    
+
     // Build table body
     const tbody = document.getElementById('timesheetBody');
     if (!tbody) return;
-    
+
     const rows = Object.values(timesheetDraft);
-    
+
     if (rows.length === 0 && userAssignments.length === 0) {
         tbody.innerHTML = '';
         document.getElementById('timesheetTable').style.display = 'none';
@@ -3031,47 +3091,49 @@ async function renderTimesheetGrid(options = {}) {
         document.getElementById('timesheetActions').style.display = 'none';
         return;
     }
-    
+
     document.getElementById('timesheetTable').style.display = '';
     document.getElementById('timesheetEmptyState').style.display = 'none';
     document.getElementById('timesheetGridFooterActions').style.display = '';
     document.getElementById('timesheetActions').style.display = '';
-    
-    // Hide or disable Add Row button if week is expired/locked or all assignments already added
+
+    // Hide or disable Add Row button only if week is expired/locked or user has no assignments
+    // Se permiten múltiples filas con la misma asignación (para desglosar distintas actividades/tickets)
     const btnAddRow = document.getElementById('btnAddRow');
     if (btnAddRow) {
-        const usedAll = getUsedAssignmentIds();
-        const hasUnusedAssignment = userAssignments.some(a => !usedAll.has(getAssignmentIdFromObj(a)));
+        const hasAnyAssignment = userAssignments.length > 0;
         btnAddRow.style.display = canAddAdditionalRows ? 'flex' : 'none';
-        btnAddRow.disabled = !hasUnusedAssignment;
-        btnAddRow.title = hasUnusedAssignment
-            ? (hasSubmittedInWeek ? 'Agregar una nueva asignación para enviar horas adicionales esta semana' : 'Agregar una asignación disponible a esta semana')
-            : 'Ya agregaste todas tus asignaciones activas en esta semana';
+        btnAddRow.disabled = !hasAnyAssignment;
+        btnAddRow.title = hasAnyAssignment
+            ? (hasSubmittedInWeek
+                ? 'Agregar otra fila para enviar horas adicionales esta semana (puedes repetir la misma asignación)'
+                : 'Agregar una nueva fila de actividad (puedes usar la misma asignación en varias filas)')
+            : 'No tienes asignaciones activas disponibles';
     }
-    
+
     let html = '';
     const todayIdx = getTodayDayIndex();
-    
+
     for (const row of rows) {
         const { rowId, assignmentId, ticket, days } = row;
-        
-        const assignment = userAssignments.find(a => 
+
+        const assignment = userAssignments.find(a =>
             (a.assignmentId === assignmentId || a.projectAssignmentId === assignmentId || a.taskAssignmentId === assignmentId)
         );
-        
+
         let companyName = '';
         let entityName = '';
         let aType = 'support';
         let moduleText = 'GENERAL';
         let icon = 'fa-headset';
-        
+
         if (assignment) {
             aType = assignment.assignmentType;
             const company = await window.PortalDB.getCompany(assignment.companyId);
             companyName = company?.name || '';
             const module = await window.PortalDB.getModule(assignment.moduleId);
             moduleText = module ? (window.convertModuleToAcronym(module.name) || module.name) : 'GENERAL';
-            
+
             if (aType === 'support') {
                 const support = await window.PortalDB.getSupport(assignment.supportId);
                 entityName = support?.name || 'Soporte';
@@ -3094,11 +3156,11 @@ async function renderTimesheetGrid(options = {}) {
             aType = entry?.assignmentType || 'support';
             icon = aType === 'support' ? 'fa-headset' : aType === 'project' ? 'fa-folder-open' : 'fa-tasks';
         }
-        
+
         const draft = days || {};
         let rowTotal = 0;
         const rowHasSubmittedCells = DAY_KEYS.some(dk => draft[dk]?.status === 'Pendiente' || draft[dk]?.status === 'Validado' || draft[dk]?.status === 'Aprobado');
-        
+
         let dayCells = '';
         for (let i = 0; i < 7; i++) {
             const dayKey = DAY_KEYS[i];
@@ -3106,7 +3168,7 @@ async function renderTimesheetGrid(options = {}) {
             const hours = cell.hours || 0;
             const detail = cell.detail || '';
             rowTotal += hours;
-            
+
             const isCellSubmittedLocked = cell.status === 'Pendiente' || cell.status === 'Validado' || cell.status === 'Aprobado';
             const editable = isDayEditable(i, existingTs) && !isCellSubmittedLocked;
             const isToday = i === todayIdx;
@@ -3179,30 +3241,29 @@ async function renderTimesheetGrid(options = {}) {
                 </td>
             `;
         }
-        
+
         // Render assignment column: select dropdown if row has no submitted cells, static label if locked
+        // Se permite elegir la misma asignación en múltiples filas para registrar actividades separadas
         const isRowLocked = isReadOnly || rowHasSubmittedCells;
         let assignmentDisplayHtml = '';
         if (!isRowLocked && userAssignments.length > 0) {
-            const usedInOtherRows = getUsedAssignmentIds(rowId);
             assignmentDisplayHtml = `
                 <select class="ts-assignment-select" data-row-id="${rowId}" onchange="onAssignmentChange('${rowId}', this.value)" style="width: 100%; border: 1px solid var(--gray-200); border-radius: 6px; padding: 6px; font-size: 0.85em; background: white;">
                     ${userAssignments.map(a => {
-                        const id = getAssignmentIdFromObj(a);
-                        const isUsedElsewhere = usedInOtherRows.has(id) && id !== assignmentId;
-                        const compName = window.PortalDB.cache.companies?.[a.companyId]?.name || 'GENERAL';
-                        let asgName = '';
-                        if (a.assignmentType === 'support') {
-                            asgName = window.PortalDB.cache.supports?.[a.supportId]?.name || 'Soporte';
-                        } else if (a.assignmentType === 'project') {
-                            asgName = window.PortalDB.cache.projects?.[a.projectId]?.name || 'Proyecto';
-                        } else if (a.assignmentType === 'task') {
-                            asgName = a.descripcion || 'Tarea';
-                        }
-                        const selectLabel = `${asgName} — ${compName}${isUsedElsewhere ? ' (Ya agregada)' : ''}`;
-                        
-                        return `<option value="${id}" ${id === assignmentId ? 'selected' : ''} ${isUsedElsewhere ? 'disabled' : ''}>${selectLabel}</option>`;
-                    }).join('')}
+                const id = getAssignmentIdFromObj(a);
+                const compName = window.PortalDB.cache.companies?.[a.companyId]?.name || 'GENERAL';
+                let asgName = '';
+                if (a.assignmentType === 'support') {
+                    asgName = window.PortalDB.cache.supports?.[a.supportId]?.name || 'Soporte';
+                } else if (a.assignmentType === 'project') {
+                    asgName = window.PortalDB.cache.projects?.[a.projectId]?.name || 'Proyecto';
+                } else if (a.assignmentType === 'task') {
+                    asgName = a.descripcion || 'Tarea';
+                }
+                const selectLabel = `${asgName} — ${compName}`;
+
+                return `<option value="${id}" ${id === assignmentId ? 'selected' : ''}>${selectLabel}</option>`;
+            }).join('')}
                 </select>
             `;
         } else {
@@ -3222,30 +3283,108 @@ async function renderTimesheetGrid(options = {}) {
                 </div>
             `;
         }
-        
-        // Render ticket column cell
+
+        // Render ticket column cell: Menú desplegable de tickets pendientes (importados de Excel) + opción manual + acumulado
         let ticketCellHtml = '';
+        const cleanTicket = String(ticket || '').trim();
+        const normCurrentTicket = normalizeTicketKey(cleanTicket);
+        const matchesCatalog = Boolean(
+            normCurrentTicket &&
+            consultorPendingTickets.some(pt => normalizeTicketKey(pt.ticketCode) === normCurrentTicket)
+        );
+        const isManualMode = manualTicketRowIds.has(rowId) || (Boolean(cleanTicket) && !matchesCatalog);
+        const ticketStats = cleanTicket ? getAccumulatedHoursForTicket(cleanTicket) : { total: 0, weekTotal: 0, rowsCount: 0 };
+        const accumBadgeHtml = cleanTicket
+            ? `<div class="ts-ticket-accum" data-ticket-code="${escapeConsultorAttr(cleanTicket)}" style="margin-top:4px; display:inline-flex; align-items:center; gap:4px; background:#e0f2fe; color:#0369a1; font-size:0.7rem; font-weight:700; padding:2px 6px; border-radius:999px;" title="Horas acumuladas en el ticket ${escapeConsultorAttr(cleanTicket)}"><i class="fa-solid fa-layer-group"></i> Acum: ${ticketStats.total.toFixed(1)}h</div>`
+            : `<div class="ts-ticket-accum" data-ticket-code="" style="display:none;"></div>`;
+
         if (!isRowLocked) {
-            ticketCellHtml = `
-                <td style="text-align:center; padding:6px;">
-                    <input type="text" 
-                        class="ts-ticket-input" 
-                        data-row-id="${rowId}"
-                        value="${ticket || ''}" 
-                        placeholder="Nº Ticket" 
-                        onchange="onTicketChange('${rowId}', this.value)"
-                        style="width: 112px; height: 38px; border: 2px solid var(--gray-200); border-radius: 8px; text-align: center; font-size: 0.84em; font-weight: 600; outline: none; background: white;"
-                    >
-                </td>
-            `;
+            if (isManualMode) {
+                ticketCellHtml = `
+                    <td style="text-align:center; padding:6px; min-width:155px;">
+                        <div style="display:flex; align-items:center; gap:4px; justify-content:center;">
+                            <input type="text" 
+                                class="ts-ticket-input" 
+                                data-row-id="${rowId}"
+                                value="${escapeConsultorAttr(cleanTicket)}" 
+                                placeholder="Escribir ticket..." 
+                                onchange="onTicketChange('${rowId}', this.value)"
+                                style="width: 118px; height: 36px; border: 2px solid #0284c7; border-radius: 8px; text-align: center; font-size: 0.82em; font-weight: 600; outline: none; background: white; padding:0 6px;"
+                            >
+                            <button type="button" onclick="toggleManualTicketMode('${rowId}', false)" title="Volver a lista de tickets pendientes" style="height:36px; width:30px; border:1px solid var(--gray-200); border-radius:8px; background:#f8fafc; color:#475569; cursor:pointer; flex-shrink:0;">
+                                <i class="fa-solid fa-list-ul"></i>
+                            </button>
+                        </div>
+                        ${accumBadgeHtml}
+                    </td>
+                `;
+            } else {
+                const asgCompId = assignment?.companyId || null;
+                const asgSupId = assignment?.supportId || null;
+                const asgPrjId = assignment?.projectId || null;
+
+                const myAssignedTickets = [];
+                const relevantTickets = [];
+                const otherTickets = [];
+                const myUserId = currentUser?.userId || null;
+
+                consultorPendingTickets.forEach(pt => {
+                    const isMine = Boolean(myUserId && pt.assignedUserId && pt.assignedUserId === myUserId);
+                    const isRelevant = (
+                        (asgSupId && pt.supportId === asgSupId) ||
+                        (asgPrjId && pt.projectId === asgPrjId) ||
+                        (asgCompId && pt.companyId === asgCompId) ||
+                        (!pt.companyId && !pt.supportId && !pt.projectId)
+                    );
+                    if (isMine && isRelevant) myAssignedTickets.push(pt);
+                    else if (isRelevant) relevantTickets.push(pt);
+                    else if (isMine) myAssignedTickets.push(pt);
+                    else otherTickets.push(pt);
+                });
+
+                const buildTicketOption = (pt) => {
+                    const selected = normalizeTicketKey(pt.ticketCode) === normCurrentTicket ? 'selected' : '';
+                    const shortTitle = pt.title ? ` — ${pt.title.substring(0, 30)}${pt.title.length > 30 ? '…' : ''}` : '';
+                    const hrsInfo = Number(pt.accumulatedHours || 0) > 0 ? ` [${Number(pt.accumulatedHours).toFixed(1)}h]` : '';
+                    return `<option value="${escapeConsultorAttr(pt.ticketCode)}" ${selected}>${escapeConsultorAttr(pt.ticketCode)}${escapeConsultorAttr(shortTitle)}${hrsInfo}</option>`;
+                };
+
+                let optionsHtml = `<option value="">-- Seleccionar ticket --</option>`;
+                if (myAssignedTickets.length > 0) {
+                    optionsHtml += `<optgroup label="Mis tickets asignados">${myAssignedTickets.map(buildTicketOption).join('')}</optgroup>`;
+                }
+                if (relevantTickets.length > 0) {
+                    optionsHtml += `<optgroup label="Tickets de esta asignación">${relevantTickets.map(buildTicketOption).join('')}</optgroup>`;
+                }
+                if (otherTickets.length > 0) {
+                    optionsHtml += `<optgroup label="Otros tickets abiertos">${otherTickets.map(buildTicketOption).join('')}</optgroup>`;
+                }
+                optionsHtml += `<option value="__MANUAL__">✏️ Escribir ticket manualmente...</option>`;
+
+                ticketCellHtml = `
+                    <td style="text-align:center; padding:6px; min-width:155px;">
+                        <select
+                            class="ts-ticket-select"
+                            data-row-id="${rowId}"
+                            onchange="onTicketSelectChange('${rowId}', this.value)"
+                            style="width: 152px; height: 36px; border: 2px solid var(--gray-200); border-radius: 8px; font-size: 0.8em; font-weight: 600; outline: none; background: white; padding: 0 6px; color: var(--gray-800);"
+                            title="Selecciona un ticket pendiente o elige escribirlo manualmente"
+                        >
+                            ${optionsHtml}
+                        </select>
+                        ${accumBadgeHtml}
+                    </td>
+                `;
+            }
         } else {
             ticketCellHtml = `
-                <td style="text-align:center;">
-                    <span class="ts-ticket-static" style="font-weight: 600; color: var(--gray-700);">${ticket || '<span style="color:#94a3b8; font-style:italic;">—</span>'}</span>
+                <td style="text-align:center; padding:6px;">
+                    <span class="ts-ticket-static" style="font-weight: 600; color: var(--gray-700);">${cleanTicket ? escapeConsultorAttr(cleanTicket) : '<span style="color:#94a3b8; font-style:italic;">—</span>'}</span>
+                    ${accumBadgeHtml}
                 </td>
             `;
         }
-        
+
         // Render delete button column
         let actionCellHtml = '';
         if (!isRowLocked) {
@@ -3259,7 +3398,7 @@ async function renderTimesheetGrid(options = {}) {
         } else {
             actionCellHtml = `<td style="text-align:center; color:#94a3b8;" title="Fila enviada (solo lectura)"><i class="fa-solid fa-lock" style="font-size:0.85em;"></i></td>`;
         }
-        
+
         html += `
             <tr data-row-id="${rowId}">
                 <td class="ts-assignment-cell">
@@ -3272,10 +3411,10 @@ async function renderTimesheetGrid(options = {}) {
             </tr>
         `;
     }
-    
+
     tbody.innerHTML = html;
     updateTimesheetTotals();
-    
+
     // Update buttons state (considerando ventana Vie-Sáb, prórroga y modo Horas Adicionales)
     const submitBtn = document.getElementById('btnSubmitWeek');
     const clearBtn = document.getElementById('btnClearDraft');
@@ -3321,7 +3460,7 @@ async function renderTimesheetGrid(options = {}) {
     }
     if (clearBtn) clearBtn.disabled = hasSubmittedInWeek || isReadOnly;
     if (draftBtn) draftBtn.disabled = isReadOnly;
-    
+
     // Check for rejected timesheets
     checkRejectedTimesheets();
 }
@@ -3333,17 +3472,17 @@ function onHourChange(input) {
     const rowId = input.dataset.rowId;
     const dayKey = input.dataset.day;
     let hours = parseFloat(input.value) || 0;
-    
+
     if (hours < 0) hours = 0;
     if (hours > 24) hours = 24;
     input.value = hours || '';
-    
+
     if (!timesheetDraft[rowId]) return;
     if (!timesheetDraft[rowId].days) timesheetDraft[rowId].days = {};
     if (!timesheetDraft[rowId].days[dayKey]) timesheetDraft[rowId].days[dayKey] = { hours: 0, detail: '', evidence: [] };
-    
+
     timesheetDraft[rowId].days[dayKey].hours = hours;
-    
+
     // Actualizar estado visual del recuadro (Blanco / Rojo / Verde)
     updateCellVisualState(rowId, dayKey);
 
@@ -3380,9 +3519,15 @@ function onHourChange(input) {
     }
 
     // Si ya tiene horas, verificar si está completo (detalle + evidencia); si falta alguno, abrir modal
+    // Se difiere ligeramente (setTimeout) para que el clic/blur actual termine antes de montar el modal,
+    // evitando que un clic accidental caiga sobre el botón/dropzone de evidencia y abra el explorador de archivos.
     const cellState = getCellCompletenessState(timesheetDraft[rowId].days[dayKey]);
     if (cellState === 'incomplete') {
-        showDetailPopover(input, rowId, dayKey);
+        setTimeout(() => {
+            if (!document.getElementById('tsDetailModalBackdrop')) {
+                showDetailPopover(input, rowId, dayKey);
+            }
+        }, 60);
     } else {
         saveDraftCellToMongoDB(rowId, dayKey, hours, timesheetDraft[rowId].days[dayKey].detail || '').catch(err => {
             console.warn('Advertencia guardando horas en MongoDB:', err);
@@ -3401,6 +3546,160 @@ function onHourFocus(input) {
 }
 
 let activePopoverEvidence = [];
+let detailModalMountedAt = 0;
+let isOpeningEvidencePicker = false;
+let lastEvidencePickerOpenAt = 0;
+
+function isEvidenceImage(ev) {
+    if (!ev) return false;
+    const mime = String(ev.mimeType || '').toLowerCase();
+    const url = String(ev.url || '');
+    const name = String(ev.name || '');
+    if (mime.startsWith('image/') || url.startsWith('data:image/')) return true;
+    return /\.(png|jpe?g|gif|webp|bmp|svg)(\?|$)/i.test(name);
+}
+
+function getEvidenceFileMeta(ev) {
+    const name = String(ev?.name || 'Archivo');
+    const mime = String(ev?.mimeType || '').toLowerCase();
+    const url = String(ev?.url || '');
+    const ext = (name.includes('.') ? name.split('.').pop() : '').toLowerCase();
+
+    if (ext === 'pdf' || mime === 'application/pdf' || url.startsWith('data:application/pdf')) {
+        return { icon: 'fa-file-pdf', color: '#dc2626', bg: '#fef2f2', label: 'PDF', isPdf: true };
+    }
+    if (['xls', 'xlsx', 'csv', 'ods'].includes(ext) || mime.includes('spreadsheet') || mime.includes('excel') || mime.includes('csv')) {
+        return { icon: 'fa-file-excel', color: '#16a34a', bg: '#f0fdf4', label: ext ? ext.toUpperCase() : 'EXCEL', isPdf: false };
+    }
+    if (['doc', 'docx', 'odt', 'rtf'].includes(ext) || mime.includes('word') || mime.includes('document')) {
+        return { icon: 'fa-file-word', color: '#2563eb', bg: '#eff6ff', label: ext ? ext.toUpperCase() : 'WORD', isPdf: false };
+    }
+    if (['ppt', 'pptx'].includes(ext) || mime.includes('presentation') || mime.includes('powerpoint')) {
+        return { icon: 'fa-file-powerpoint', color: '#ea580c', bg: '#fff7ed', label: ext ? ext.toUpperCase() : 'PPT', isPdf: false };
+    }
+    if (['zip', 'rar', '7z', 'gz', 'tar'].includes(ext) || mime.includes('zip') || mime.includes('rar')) {
+        return { icon: 'fa-file-zipper', color: '#7c3aed', bg: '#f5f3ff', label: ext ? ext.toUpperCase() : 'ZIP', isPdf: false };
+    }
+    if (['txt', 'log', 'json', 'xml', 'md'].includes(ext) || mime.startsWith('text/')) {
+        return { icon: 'fa-file-lines', color: '#475569', bg: '#f1f5f9', label: ext ? ext.toUpperCase() : 'TXT', isPdf: false };
+    }
+    return { icon: 'fa-file', color: '#0284c7', bg: '#f0f9ff', label: ext ? ext.toUpperCase().slice(0, 5) : 'DOC', isPdf: false };
+}
+
+function downloadDataUrlFile(fileUrl, fileName = 'evidencia') {
+    try {
+        if (String(fileUrl || '').startsWith('data:')) {
+            const parts = fileUrl.split(',');
+            const mimeMatch = parts[0].match(/data:([^;]+);/);
+            const mime = mimeMatch ? mimeMatch[1] : 'application/octet-stream';
+            const byteStr = atob(parts[1] || '');
+            const ab = new ArrayBuffer(byteStr.length);
+            const ia = new Uint8Array(ab);
+            for (let i = 0; i < byteStr.length; i++) ia[i] = byteStr.charCodeAt(i);
+            const blob = new Blob([ab], { type: mime });
+            const blobUrl = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = blobUrl;
+            a.download = fileName || 'evidencia';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            setTimeout(() => URL.revokeObjectURL(blobUrl), 2500);
+        } else {
+            const a = document.createElement('a');
+            a.href = fileUrl;
+            a.download = fileName || 'evidencia';
+            a.target = '_blank';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+        }
+    } catch (err) {
+        console.error('Error descargando archivo de evidencia:', err);
+        window.open(fileUrl, '_blank');
+    }
+}
+window.downloadDataUrlFile = downloadDataUrlFile;
+
+function renderConsultorEvidenceCard(ev, options = {}) {
+    const { size = 82, removable = false, index = 0, labelSuffix = '' } = options;
+    const safeName = escapeConsultorAttr(ev.name || 'Evidencia');
+    const displayTitle = escapeConsultorAttr(labelSuffix ? `${ev.name || 'Evidencia'} — ${labelSuffix}` : (ev.name || 'Evidencia'));
+    const safeMime = escapeConsultorAttr(ev.mimeType || '');
+    const removeBtn = removable
+        ? `<button type="button" class="btn-remove-ev" onclick="event.stopPropagation(); window.removePopoverEvidence(${index})" title="Eliminar evidencia">&times;</button>`
+        : '';
+
+    if (isEvidenceImage(ev)) {
+        return `
+            <div class="ts-evidence-thumb" style="width:${size}px; height:${size}px; position:relative;" title="${displayTitle}">
+                <img src="${ev.url}" alt="${displayTitle}" style="width:100%; height:100%; object-fit:cover; cursor:pointer;" onclick="window.previewEvidenceFull(this.src, this.alt, 'image/*')">
+                ${removeBtn}
+            </div>
+        `;
+    }
+
+    const meta = getEvidenceFileMeta(ev);
+    const shortName = (ev.name || 'Documento').length > 14 ? (ev.name || 'Documento').slice(0, 12) + '…' : (ev.name || 'Documento');
+    const safeShort = escapeConsultorAttr(shortName);
+    const evStoreKey = `ev_ref_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    window._arvicEvidenceCache = window._arvicEvidenceCache || {};
+    window._arvicEvidenceCache[evStoreKey] = { url: ev.url, name: ev.name || 'Documento', mimeType: ev.mimeType || '' };
+
+    return `
+        <div class="ts-evidence-thumb ts-evidence-doc" style="width:${size + 18}px; height:${size}px; position:relative; background:${meta.bg}; border:1px solid #cbd5e1; border-radius:8px; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:6px; gap:4px; cursor:pointer; text-align:center; box-sizing:border-box;" title="${displayTitle} (Clic para ver/descargar)" onclick="window.openCachedEvidence('${evStoreKey}')">
+            <i class="fa-solid ${meta.icon}" style="font-size:1.6rem; color:${meta.color};"></i>
+            <span style="font-size:0.65rem; font-weight:700; color:${meta.color}; line-height:1;">${meta.label}</span>
+            <span style="font-size:0.66rem; color:#334155; width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${safeShort}</span>
+            ${removeBtn}
+        </div>
+    `;
+}
+
+function openCachedEvidence(key) {
+    const item = window._arvicEvidenceCache && window._arvicEvidenceCache[key];
+    if (!item) return;
+    window.previewEvidenceFull(item.url, item.name, item.mimeType);
+}
+window.openCachedEvidence = openCachedEvidence;
+
+function triggerEvidenceFilePicker(event) {
+    if (event) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.currentTarget && typeof event.currentTarget.blur === 'function') {
+            event.currentTarget.blur();
+        }
+    }
+
+    // Evitar aperturas accidentales justo al montar el modal (ghost click desde onHourChange)
+    if (Date.now() - detailModalMountedAt < 350) {
+        return;
+    }
+
+    // Evitar múltiples aperturas simultáneas del explorador de archivos
+    const now = Date.now();
+    if (isOpeningEvidencePicker || (now - lastEvidencePickerOpenAt < 800)) {
+        return;
+    }
+
+    const input = document.getElementById('evidenceFileInput');
+    if (!input) return;
+
+    isOpeningEvidencePicker = true;
+    lastEvidencePickerOpenAt = now;
+
+    const releaseLock = () => {
+        setTimeout(() => {
+            isOpeningEvidencePicker = false;
+        }, 300);
+    };
+    window.addEventListener('focus', releaseLock, { once: true });
+    setTimeout(releaseLock, 1500);
+
+    input.click();
+}
+window.triggerEvidenceFilePicker = triggerEvidenceFilePicker;
 
 function renderEvidenceThumbnails(readOnly = false) {
     const gallery = document.getElementById('evidenceGallery');
@@ -3408,18 +3707,15 @@ function renderEvidenceThumbnails(readOnly = false) {
     if (!gallery) return;
 
     if (countEl) countEl.textContent = activePopoverEvidence.length;
-    
+
     if (activePopoverEvidence.length === 0) {
-        gallery.innerHTML = '<span style="color:#94a3b8; font-size:0.8em; font-style:italic; padding:6px 0; display:block;">No hay capturas adjuntas aún</span>';
+        gallery.innerHTML = '<span style="color:#94a3b8; font-size:0.8em; font-style:italic; padding:6px 0; display:block;">No hay archivos ni capturas adjuntas aún</span>';
         return;
     }
 
-    gallery.innerHTML = activePopoverEvidence.map((ev, idx) => `
-        <div class="ts-evidence-thumb" title="${(ev.name || 'Captura').replace(/"/g, '&quot;')}">
-            <img src="${ev.url}" alt="${(ev.name || 'Evidencia').replace(/"/g, '&quot;')}" onclick="window.previewEvidenceFull(this.src, this.alt)">
-            ${readOnly ? '' : `<button type="button" class="btn-remove-ev" onclick="window.removePopoverEvidence(${idx})" title="Eliminar captura">&times;</button>`}
-        </div>
-    `).join('');
+    gallery.innerHTML = activePopoverEvidence.map((ev, idx) =>
+        renderConsultorEvidenceCard(ev, { size: 84, removable: !readOnly, index: idx })
+    ).join('');
 }
 window.renderEvidenceThumbnails = renderEvidenceThumbnails;
 
@@ -3431,20 +3727,36 @@ function removePopoverEvidence(index) {
 }
 window.removePopoverEvidence = removePopoverEvidence;
 
-function previewEvidenceFull(imgUrl, title) {
+function previewEvidenceFull(fileUrl, title, mimeType = '') {
+    const fakeEv = { url: fileUrl, name: title || 'Evidencia', mimeType };
+    const isImg = isEvidenceImage(fakeEv);
+    const meta = getEvidenceFileMeta(fakeEv);
+
+    // Si es un documento no-imagen y no-PDF (Excel, Word, ZIP, TXT, etc.), descargar directamente
+    if (!isImg && !meta.isPdf) {
+        downloadDataUrlFile(fileUrl, title || 'evidencia');
+        return;
+    }
+
     let modal = document.getElementById('evidencePreviewModal');
     if (!modal) {
         modal = document.createElement('div');
         modal.id = 'evidencePreviewModal';
         modal.className = 'modal';
-        modal.style.cssText = 'display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.85); z-index:100000; justify-content:center; align-items:center; padding:20px;';
+        modal.style.cssText = 'display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.85); z-index:100000; justify-content:center; align-items:center; padding:20px; box-sizing:border-box;';
         modal.innerHTML = `
-            <div style="position:relative; max-width:92%; max-height:92%; display:flex; flex-direction:column; align-items:center;">
-                <div style="display:flex; justify-content:space-between; width:100%; color:white; margin-bottom:10px;">
-                    <span id="evidencePreviewTitle" style="font-weight:600; font-size:1.05rem;"></span>
-                    <button type="button" onclick="document.getElementById('evidencePreviewModal').style.display='none'" style="background:none; border:none; color:white; font-size:1.8rem; cursor:pointer;">&times;</button>
+            <div style="position:relative; width:min(940px, 94%); max-height:92%; display:flex; flex-direction:column; align-items:center;">
+                <div style="display:flex; justify-content:space-between; align-items:center; width:100%; color:white; margin-bottom:10px; gap:12px;">
+                    <span id="evidencePreviewTitle" style="font-weight:600; font-size:1rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></span>
+                    <div style="display:flex; align-items:center; gap:10px;">
+                        <button type="button" id="evidencePreviewDownloadBtn" style="background:#0284c7; border:none; color:white; font-size:0.84rem; font-weight:600; padding:6px 12px; border-radius:8px; cursor:pointer;">
+                            <i class="fa-solid fa-download"></i> Descargar
+                        </button>
+                        <button type="button" onclick="document.getElementById('evidencePreviewModal').style.display='none'" style="background:none; border:none; color:white; font-size:1.8rem; cursor:pointer; line-height:1;">&times;</button>
+                    </div>
                 </div>
-                <img id="evidencePreviewImg" src="" style="max-width:100%; max-height:80vh; object-fit:contain; border-radius:8px; box-shadow:0 10px 30px rgba(0,0,0,0.5);">
+                <img id="evidencePreviewImg" src="" style="display:none; max-width:100%; max-height:80vh; object-fit:contain; border-radius:8px; box-shadow:0 10px 30px rgba(0,0,0,0.5);">
+                <iframe id="evidencePreviewPdf" src="" style="display:none; width:100%; height:78vh; border:none; border-radius:8px; background:white;"></iframe>
             </div>
         `;
         modal.onclick = (e) => {
@@ -3452,41 +3764,75 @@ function previewEvidenceFull(imgUrl, title) {
         };
         document.body.appendChild(modal);
     }
-    document.getElementById('evidencePreviewTitle').textContent = title || 'Captura de Pantalla';
-    document.getElementById('evidencePreviewImg').src = imgUrl;
+
+    document.getElementById('evidencePreviewTitle').textContent = title || 'Evidencia';
+    const imgEl = document.getElementById('evidencePreviewImg');
+    const pdfEl = document.getElementById('evidencePreviewPdf');
+    const dlBtn = document.getElementById('evidencePreviewDownloadBtn');
+    if (dlBtn) dlBtn.onclick = () => downloadDataUrlFile(fileUrl, title || 'evidencia');
+
+    if (isImg) {
+        if (pdfEl) { pdfEl.style.display = 'none'; pdfEl.src = ''; }
+        if (imgEl) { imgEl.src = fileUrl; imgEl.style.display = 'block'; }
+    } else {
+        if (imgEl) { imgEl.style.display = 'none'; imgEl.src = ''; }
+        if (pdfEl) { pdfEl.src = fileUrl; pdfEl.style.display = 'block'; }
+    }
     modal.style.display = 'flex';
 }
 window.previewEvidenceFull = previewEvidenceFull;
 
+function readFileAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('No se pudo leer el archivo'));
+        reader.onload = (e) => resolve(e.target.result);
+        reader.readAsDataURL(file);
+    });
+}
+
 function handleEvidenceFileSelect(source) {
+    isOpeningEvidencePicker = false;
     const files = source?.files ? Array.from(source.files) : [];
     if (files.length === 0) return;
 
+    const MAX_IMAGE_BYTES = 8 * 1024 * 1024; // 8 MB (se comprime)
+    const MAX_DOC_BYTES = 3.2 * 1024 * 1024; // 3.2 MB (seguro para límite de payload en Vercel)
+
     files.forEach(async file => {
-        if (!file.type.startsWith('image/')) {
-            if (window.NotificationUtils) window.NotificationUtils.warning('Solo se permiten imágenes (PNG, JPG, WebP)');
+        const isImg = Boolean(file.type && file.type.startsWith('image/')) || /\.(png|jpe?g|gif|webp|bmp)$/i.test(file.name || '');
+
+        if (isImg && file.size > MAX_IMAGE_BYTES) {
+            if (window.NotificationUtils) window.NotificationUtils.warning(`La imagen "${file.name}" supera el máximo permitido (8 MB).`);
             return;
         }
-        if (file.size > 8 * 1024 * 1024) {
-            if (window.NotificationUtils) window.NotificationUtils.warning('La imagen es demasiado grande (máx 8MB)');
+        if (!isImg && file.size > MAX_DOC_BYTES) {
+            if (window.NotificationUtils) window.NotificationUtils.warning(`El archivo "${file.name}" supera el máximo permitido de 3.2 MB por documento.`);
             return;
         }
+
         try {
-            const optimizedUrl = await compressEvidenceImage(file);
+            const fileDataUrl = isImg
+                ? await compressEvidenceImage(file)
+                : await readFileAsDataUrl(file);
+
             activePopoverEvidence.push({
                 id: 'ev_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
-                name: file.name,
-                url: optimizedUrl,
+                name: file.name || (isImg ? 'Captura.png' : 'Documento'),
+                mimeType: file.type || (isImg ? 'image/jpeg' : 'application/octet-stream'),
+                size: file.size || 0,
+                url: fileDataUrl,
                 uploadedAt: new Date().toISOString()
             });
             const dz = document.getElementById('evidenceDropZone');
             if (dz) dz.style.borderColor = '';
             renderEvidenceThumbnails();
             if (window.NotificationUtils) {
-                window.NotificationUtils.success('📸 Captura agregada como evidencia');
+                window.NotificationUtils.success(isImg ? '📸 Imagen agregada como evidencia' : `📎 Archivo "${file.name}" agregado como evidencia`);
             }
         } catch (err) {
-            console.error('Error procesando imagen de evidencia:', err);
+            console.error('Error procesando archivo de evidencia:', err);
+            if (window.NotificationUtils) window.NotificationUtils.error(`No se pudo adjuntar "${file.name}"`);
         }
     });
     if (source && source.value !== undefined) source.value = '';
@@ -3498,6 +3844,8 @@ window.handleEvidenceFileSelect = handleEvidenceFileSelect;
  */
 function showDetailPopover(anchor, rowId, dayKey, options = {}) {
     closeDetailPopover();
+    detailModalMountedAt = Date.now();
+    isOpeningEvidencePicker = false;
 
     const isReadOnlyModal = Boolean(options && options.readOnly);
     const row = timesheetDraft[rowId] || {};
@@ -3509,7 +3857,7 @@ function showDetailPopover(anchor, rowId, dayKey, options = {}) {
     const dayNames = { mon: 'Lunes', tue: 'Martes', wed: 'Miércoles', thu: 'Jueves', fri: 'Viernes', sat: 'Sábado', sun: 'Domingo' };
     const dayIndexMap = { mon: 0, tue: 1, wed: 2, thu: 3, fri: 4, sat: 5, sun: 6 };
     const dIdx = dayIndexMap[dayKey] ?? 0;
-    
+
     let formattedDate = '';
     if (currentWeekStart) {
         const targetDate = new Date(currentWeekStart);
@@ -3519,7 +3867,7 @@ function showDetailPopover(anchor, rowId, dayKey, options = {}) {
 
     // Identificar asignación y ticket
     const aId = row.assignmentId;
-    const assignment = userAssignments.find(a => 
+    const assignment = userAssignments.find(a =>
         (a.assignmentId === aId || a.projectAssignmentId === aId || a.taskAssignmentId === aId)
     );
     let compName = 'GENERAL';
@@ -3582,22 +3930,22 @@ function showDetailPopover(anchor, rowId, dayKey, options = {}) {
                 <div class="ts-evidence-section">
                     <div class="ts-evidence-section-header">
                         <label class="ts-form-label" style="margin:0;">
-                            <span><i class="fa-solid fa-paperclip"></i> Capturas y Evidencias Adjuntas (<span id="evidenceCount">0</span>) ${isReadOnlyModal ? '' : '<b style="color:#ef4444;">*</b>'}</span>
+                            <span><i class="fa-solid fa-paperclip"></i> Evidencias y Archivos Adjuntos (<span id="evidenceCount">0</span>) ${isReadOnlyModal ? '' : '<b style="color:#ef4444;">*</b>'}</span>
                         </label>
                         ${isReadOnlyModal ? '' : `
-                            <button type="button" class="btn-add-evidence" onclick="document.getElementById('evidenceFileInput').click()">
-                                <i class="fa-solid fa-cloud-arrow-up"></i> Seleccionar Imágenes
+                            <button type="button" class="btn-add-evidence" onclick="window.triggerEvidenceFilePicker(event)">
+                                <i class="fa-solid fa-cloud-arrow-up"></i> Adjuntar Archivos
                             </button>
-                            <input type="file" id="evidenceFileInput" accept="image/*" multiple style="display:none;" onchange="window.handleEvidenceFileSelect(this)">
+                            <input type="file" id="evidenceFileInput" accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.ppt,.pptx,.txt,.zip,.rar,.xml,.json" multiple style="display:none;" onclick="event.stopPropagation()" onchange="window.handleEvidenceFileSelect(this)">
                         `}
                     </div>
 
                     ${isReadOnlyModal ? '' : `
-                        <div id="evidenceDropZone" class="ts-evidence-dropzone" onclick="document.getElementById('evidenceFileInput').click()" title="Haz clic o arrastra capturas de pantalla">
-                            <i class="fa-solid fa-images" style="font-size:1.8rem; color:#3b82f6;"></i>
+                        <div id="evidenceDropZone" class="ts-evidence-dropzone" onclick="window.triggerEvidenceFilePicker(event)" title="Haz clic o arrastra imágenes, PDF, Excel, Word u otros documentos">
+                            <i class="fa-solid fa-file-arrow-up" style="font-size:1.8rem; color:#3b82f6;"></i>
                             <div style="display:flex; flex-direction:column; gap:2px;">
-                                <span style="font-weight:600; color:#334155;">Arrastra capturas aquí o haz clic para subir</span>
-                                <span style="font-size:0.8rem; color:#64748b;">También puedes pegar capturas con <b>Ctrl+V</b> en cualquier momento</span>
+                                <span style="font-weight:600; color:#334155;">Arrastra archivos o capturas aquí, o haz clic para seleccionar</span>
+                                <span style="font-size:0.8rem; color:#64748b;">Soporta imágenes, PDF, Word, Excel, CSV, TXT, ZIP &bull; También puedes pegar capturas con <b>Ctrl+V</b></span>
                             </div>
                         </div>
                     `}
@@ -3736,12 +4084,12 @@ window.closeDetailPopover = closeDetailPopover;
 async function saveDetail(rowId, dayKey) {
     const textarea = document.getElementById('detailTextarea');
     if (!textarea) return;
-    
+
     if (!timesheetDraft[rowId]) return;
-    
+
     const val = textarea.value.trim();
     const hours = timesheetDraft[rowId].days?.[dayKey]?.hours || 0;
-    
+
     if (hours > 0 && !val) {
         if (window.NotificationUtils) {
             window.NotificationUtils.warning('La descripción de actividades es obligatoria para justificar las horas.');
@@ -3753,7 +4101,7 @@ async function saveDetail(rowId, dayKey) {
 
     if (hours > 0 && (!Array.isArray(activePopoverEvidence) || activePopoverEvidence.length === 0)) {
         if (window.NotificationUtils) {
-            window.NotificationUtils.warning('Debes adjuntar al menos una captura de pantalla como evidencia para guardar.');
+            window.NotificationUtils.warning('Debes adjuntar al menos un archivo o captura como evidencia para guardar.');
         }
         const dropzone = document.getElementById('evidenceDropZone');
         if (dropzone) {
@@ -3762,19 +4110,19 @@ async function saveDetail(rowId, dayKey) {
         }
         return;
     }
-    
+
     if (!timesheetDraft[rowId].days) timesheetDraft[rowId].days = {};
     if (!timesheetDraft[rowId].days[dayKey]) timesheetDraft[rowId].days[dayKey] = { hours: 0 };
 
     timesheetDraft[rowId].days[dayKey].detail = val;
     timesheetDraft[rowId].days[dayKey].evidence = [...activePopoverEvidence];
-    
+
     // Actualizar estado visual de la celda (Verde si tiene detalle + evidencia, Rojo si falta alguno)
     updateCellVisualState(rowId, dayKey);
-    
+
     closeDetailPopover();
     saveTimesheetDraft();
-    
+
     // Guardar borrador en MongoDB Atlas de fondo
     saveDraftCellToMongoDB(rowId, dayKey, hours, val).catch(err => {
         console.warn('Advertencia guardando celda en MongoDB:', err);
@@ -3793,7 +4141,7 @@ function updateRowTotal(rowId) {
     const draft = timesheetDraft[rowId] || {};
     let total = 0;
     DAY_KEYS.forEach(dk => { total += (draft.days?.[dk]?.hours || 0); });
-    
+
     const el = document.getElementById('rowTotal_' + rowId);
     if (el) el.textContent = total > 0 ? total.toFixed(1) : '0';
 }
@@ -3803,29 +4151,28 @@ function updateRowTotal(rowId) {
  */
 function updateTimesheetTotals() {
     let grandTotal = 0;
-    
+
     DAY_KEYS.forEach((dk, i) => {
         let dayTotal = 0;
         Object.keys(timesheetDraft).forEach(rowId => {
             dayTotal += (timesheetDraft[rowId]?.days?.[dk]?.hours || 0);
         });
-        
-        const el = document.getElementById('total' + ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][i]);
+
+        const el = document.getElementById('total' + ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][i]);
         if (el) el.textContent = dayTotal > 0 ? dayTotal.toFixed(1) : '0';
-        
+
         grandTotal += dayTotal;
     });
-    
+
     const el = document.getElementById('totalWeek');
     if (el) el.textContent = grandTotal > 0 ? grandTotal.toFixed(1) : '0';
+    updateTicketAccumulatedBadges();
 }
 
 async function validateTimesheetForSubmit(isAdditionalMode = false) {
     let totalHours = 0;
     let entries = [];
     const missingItems = [];
-    const seenAssignments = new Set();
-    let hasDuplicateAssignment = false;
     const weekStartStr = toISODate(currentWeekStart);
     const win = evaluateClientSubmissionWindow(weekStartStr, currentWeekPermission);
     const dayTotalsAllRows = [0, 0, 0, 0, 0, 0, 0];
@@ -3885,13 +4232,6 @@ async function validateTimesheetForSubmit(isAdditionalMode = false) {
         });
 
         if (entryTotal > 0) {
-            if (aId) {
-                if (seenAssignments.has(aId)) {
-                    hasDuplicateAssignment = true;
-                }
-                seenAssignments.add(aId);
-            }
-
             entries.push({
                 rowId: rowId,
                 assignmentId: aId,
@@ -3912,10 +4252,6 @@ async function validateTimesheetForSubmit(isAdditionalMode = false) {
                 ? 'No tienes horas nuevas pendientes de enviar en esta semana.'
                 : 'Debes ingresar al menos una hora antes de enviar.'
         };
-    }
-
-    if (hasDuplicateAssignment) {
-        return { valid: false, errorMessage: 'No puedes registrar la misma asignación en más de una fila dentro de la misma semana.' };
     }
 
     if (missingItems.length > 0) {
@@ -4051,8 +4387,8 @@ async function saveWeekDraft() {
 
         const status = document.getElementById('autosaveStatus');
         if (status) {
-            status.innerHTML = '<i class="fa-solid fa-cloud-check"></i> Borrador guardado ' + 
-                new Date().toLocaleTimeString('es-MX', {hour:'2-digit', minute:'2-digit'});
+            status.innerHTML = '<i class="fa-solid fa-cloud-check"></i> Borrador guardado ' +
+                new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
         }
 
         if (window.NotificationUtils) {
@@ -4109,10 +4445,10 @@ function saveTimesheetDraft() {
             console.error('Error guardando borrador ligero en localStorage:', fallbackErr);
         }
     }
-    
+
     const status = document.getElementById('autosaveStatus');
     if (status) {
-        status.innerHTML = '<i class="fa-solid fa-cloud-check"></i> Guardado ' + new Date().toLocaleTimeString('es-MX', {hour:'2-digit', minute:'2-digit'});
+        status.innerHTML = '<i class="fa-solid fa-cloud-check"></i> Guardado ' + new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
     }
 
     currentDraftWeek = toISODate(currentWeekStart); // Mantener sincronizada la semana activa en memoria
@@ -4123,26 +4459,26 @@ function saveTimesheetDraft() {
  */
 async function saveDraftCellToMongoDB(rowId, dayKey, hours, detail) {
     if (!currentUser || !currentWeekStart || !window.PortalDB) return;
-    
+
     const dayIndex = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].indexOf(dayKey);
     if (dayIndex === -1) return;
-    
+
     const cellDate = new Date(currentWeekStart);
     cellDate.setDate(cellDate.getDate() + dayIndex);
     const dateStr = toISODate(cellDate);
-    
+
     const reportId = `rep_draft_${currentUser.userId}_${rowId}_${dateStr.replace(/-/g, '')}`;
-    
+
     const row = timesheetDraft[rowId];
     if (!row) return;
-    
+
     const aId = row.assignmentId;
     const ticket = row.ticket || '';
-    
+
     try {
         const reports = await window.PortalDB.getReports();
         const existingReport = reports[reportId];
-        
+
         if (hours === 0) {
             if (existingReport) {
                 console.log(`🗑️ Eliminando borrador en la BD: ${reportId}`);
@@ -4150,11 +4486,11 @@ async function saveDraftCellToMongoDB(rowId, dayKey, hours, detail) {
             }
             return;
         }
-        
-        const assignment = userAssignments.find(a => 
+
+        const assignment = userAssignments.find(a =>
             (a.assignmentId === aId || a.projectAssignmentId === aId || a.taskAssignmentId === aId)
         );
-        
+
         let label = aId;
         if (assignment) {
             const company = await window.PortalDB.getCompany(assignment.companyId);
@@ -4168,12 +4504,13 @@ async function saveDraftCellToMongoDB(rowId, dayKey, hours, detail) {
                 label = (assignment.descripcion || 'Tarea') + ' — ' + (company?.name || '');
             }
         }
-        
+
         const finalDescription = serializeDescription(ticket, detail);
 
         const cellEvidence = row.days?.[dayKey]?.evidence || [];
         const reportData = {
             reportId,
+            rowId,
             userId: currentUser.userId,
             assignmentId: aId,
             assignmentType: assignment?.assignmentType || 'support',
@@ -4188,15 +4525,16 @@ async function saveDraftCellToMongoDB(rowId, dayKey, hours, detail) {
             reportDate: dateStr,
             status: 'Borrador'
         };
-        
+
         if (assignment) {
             if (assignment.supportId) reportData.supportId = assignment.supportId;
             if (assignment.projectId) reportData.projectId = assignment.projectId;
         }
-        
+
         if (existingReport) {
             console.log(`📝 Actualizando borrador en la BD: ${reportId}`);
             const updatePayload = {
+                rowId,
                 assignmentId: aId,
                 assignmentType: reportData.assignmentType,
                 companyId: reportData.companyId,
@@ -4270,37 +4608,22 @@ function loadTimesheetDraft(weekStartStr, existingTs) {
         return;
     }
 
-    // Semanas editables (Borrador / Rechazado / nueva):
-    // 1. Cargar filas guardadas en MongoDB (fuente de verdad para celdas guardadas y evidencias completas)
-    const assignmentToRowId = new Map();
-
+    // Semanas editables (Borrador / Rechazado / nueva / horas adicionales):
+    // 1. Cargar filas guardadas en MongoDB indexadas por rowId (permite múltiples filas con la misma asignación)
     if (existingTs && Array.isArray(existingTs.entries)) {
         existingTs.entries.forEach((entry) => {
             const aId = entry.assignmentId;
-            if (aId && assignmentToRowId.has(aId)) {
-                // Evitar filas duplicadas para la misma asignación: fusionar días en la fila existente
-                const targetRow = timesheetDraft[assignmentToRowId.get(aId)];
-                const incomingDays = normalizeDays(entry.days);
-                DAY_KEYS.forEach(dk => {
-                    if (incomingDays[dk].hours > 0 && targetRow.days[dk].hours === 0) {
-                        targetRow.days[dk] = incomingDays[dk];
-                    }
-                });
-                if (!targetRow.ticket && entry.ticket) targetRow.ticket = entry.ticket;
-                return;
-            }
-            const rowId = entry.rowId || generateRowId();
+            const rowId = entry.rowId && !timesheetDraft[entry.rowId] ? entry.rowId : generateRowId();
             timesheetDraft[rowId] = {
                 rowId: rowId,
                 assignmentId: aId,
                 ticket: entry.ticket || '',
                 days: normalizeDays(entry.days)
             };
-            if (aId) assignmentToRowId.set(aId, rowId);
         });
     }
 
-    // 2. Fusionar filas del borrador en localStorage (conserva filas nuevas agregadas aunque tengan 0 horas)
+    // 2. Fusionar filas del borrador en localStorage por rowId (conserva filas nuevas agregadas aunque compartan asignación o tengan 0 horas)
     const key = `ts_draft_${currentUser.userId}_${weekStartStr}`;
     const saved = localStorage.getItem(key);
     if (saved) {
@@ -4315,10 +4638,9 @@ function loadTimesheetDraft(weekStartStr, existingTs) {
 
                 if (!localRow.assignmentId) return;
 
-                if (assignmentToRowId.has(localRow.assignmentId)) {
-                    // Ya existe esta asignación desde MongoDB: conservar DB y completar días/ticket sin guardar en BD
-                    const dbRowId = assignmentToRowId.get(localRow.assignmentId);
-                    const dbRow = timesheetDraft[dbRowId];
+                if (timesheetDraft[localRow.rowId]) {
+                    // Misma fila (mismo rowId) ya cargada desde MongoDB: completar celdas/ticket sin perder evidencias de BD
+                    const dbRow = timesheetDraft[localRow.rowId];
                     if (!dbRow.ticket && localRow.ticket) {
                         dbRow.ticket = localRow.ticket;
                     }
@@ -4333,11 +4655,8 @@ function loadTimesheetDraft(weekStartStr, existingTs) {
                         }
                     });
                 } else {
-                    // Fila agregada en localStorage (ej. filas 2, 3, 4 sin guardar aún en MongoDB): conservarla
-                    const targetRowId = timesheetDraft[localRow.rowId] ? generateRowId() : localRow.rowId;
-                    localRow.rowId = targetRowId;
-                    timesheetDraft[targetRowId] = localRow;
-                    assignmentToRowId.set(localRow.assignmentId, targetRowId);
+                    // Fila independiente agregada en localStorage (puede tener la misma asignación que otra fila)
+                    timesheetDraft[localRow.rowId] = localRow;
                 }
             });
         } catch (e) {
@@ -4364,11 +4683,11 @@ function loadTimesheetDraft(weekStartStr, existingTs) {
  */
 function clearWeekDraft() {
     if (!confirm('¿Limpiar todas las horas de esta semana?')) return;
-    
+
     timesheetDraft = {};
     const key = `ts_draft_${currentUser.userId}_${toISODate(currentWeekStart)}`;
     localStorage.removeItem(key);
-    
+
     // Eliminar reportes de borrador en MongoDB Atlas en segundo plano
     if (window.PortalDB && currentUser && currentWeekStart) {
         const weekStartStr = toISODate(currentWeekStart);
@@ -4393,18 +4712,20 @@ function clearWeekDraft() {
             });
         });
     }
-    
+
     renderTimesheetGrid();
-    
+
     if (window.NotificationUtils) {
         window.NotificationUtils.info('Borrador limpiado', 2000);
     }
 }
 
 /**
- * Add a new empty row to the timesheet draft (solo con asignaciones no repetidas en la semana)
+ * Add a new empty row to the timesheet draft.
+ * Permite repetir la misma asignación en múltiples filas (ej. distintas actividades del mismo soporte/proyecto).
+ * El campo de ticket inicia vacío para que el consultor elija un ticket pendiente o escriba uno manualmente.
  */
-async function addEmptyRow() {
+async function addEmptyRow(preferredAssignmentId = null) {
     if (userAssignments.length === 0) {
         if (window.NotificationUtils) {
             window.NotificationUtils.error('No tienes asignaciones activas para agregar filas.');
@@ -4412,42 +4733,24 @@ async function addEmptyRow() {
         return;
     }
 
-    const usedIds = getUsedAssignmentIds();
-    const nextAvailableAssignment = userAssignments.find(a => !usedIds.has(getAssignmentIdFromObj(a)));
+    let defaultAssignment = null;
+    if (preferredAssignmentId) {
+        defaultAssignment = userAssignments.find(a => getAssignmentIdFromObj(a) === preferredAssignmentId) || null;
+    }
+    if (!defaultAssignment) {
+        // Si ya hay filas, usar por defecto la asignación de la última fila o la primera asignación activa
+        const existingRows = Object.values(timesheetDraft || {});
+        const lastAssignmentId = existingRows.length > 0 ? existingRows[existingRows.length - 1]?.assignmentId : null;
+        defaultAssignment = (lastAssignmentId && userAssignments.find(a => getAssignmentIdFromObj(a) === lastAssignmentId)) || userAssignments[0];
+    }
 
-    if (!nextAvailableAssignment) {
-        if (window.NotificationUtils) {
-            window.NotificationUtils.warning('Ya agregaste todas tus asignaciones disponibles en esta semana. No es posible repetir una asignación en la misma semana.');
-        }
-        return;
-    }
-    
     const rowId = generateRowId();
-    const defaultAssignment = nextAvailableAssignment;
     const defaultAssignmentId = getAssignmentIdFromObj(defaultAssignment);
-    
-    let nextTicket = '';
-    if (window.PortalDB && window.PortalDB.getNextTicket) {
-        try {
-            const ticketRes = await window.PortalDB.getNextTicket(
-                defaultAssignment.companyId,
-                defaultAssignmentId,
-                defaultAssignment.projectId,
-                defaultAssignment.supportId,
-                defaultAssignment.assignmentType
-            );
-            if (ticketRes && ticketRes.success && ticketRes.nextTicket) {
-                nextTicket = ticketRes.nextTicket;
-            }
-        } catch (e) {
-            console.error('Error calculando ticket consecutivo:', e);
-        }
-    }
 
     timesheetDraft[rowId] = {
         rowId: rowId,
         assignmentId: defaultAssignmentId,
-        ticket: nextTicket,
+        ticket: '',
         days: {
             mon: { hours: 0, detail: '', evidence: [] },
             tue: { hours: 0, detail: '', evidence: [] },
@@ -4458,12 +4761,12 @@ async function addEmptyRow() {
             sun: { hours: 0, detail: '', evidence: [] }
         }
     };
-    
+
     saveTimesheetDraft();
     await renderTimesheetGrid({ skipSync: true });
-    
+
     if (window.NotificationUtils) {
-        window.NotificationUtils.success(nextTicket ? `Fila agregada (Ticket ${nextTicket})` : 'Fila agregada');
+        window.NotificationUtils.success('Nueva fila agregada — selecciona el ticket o escríbelo manualmente');
     }
 }
 window.addEmptyRow = addEmptyRow;
@@ -4475,7 +4778,7 @@ async function deleteRow(rowId) {
     if (!confirm('¿Seguro que deseas eliminar esta fila? Se borrarán las horas registradas en ella.')) {
         return;
     }
-    
+
     const rowData = timesheetDraft[rowId];
     if (!rowData) return;
 
@@ -4483,7 +4786,7 @@ async function deleteRow(rowId) {
     delete timesheetDraft[rowId];
     saveTimesheetDraft();
     await renderTimesheetGrid({ skipSync: true });
-    
+
     if (window.NotificationUtils) {
         window.NotificationUtils.info('Fila eliminada');
     }
@@ -4508,57 +4811,15 @@ async function deleteRow(rowId) {
 window.deleteRow = deleteRow;
 
 /**
- * Handle changing assignment in an editable dropdown (actualiza el ticket al instante y bloquea duplicados)
+ * Handle changing assignment in an editable dropdown (se permiten múltiples filas con la misma asignación; no auto-llena ticket)
  */
 async function onAssignmentChange(rowId, newAssignmentId) {
     if (!timesheetDraft[rowId]) return;
 
-    // Bloquear si esta asignación ya está seleccionada en otra fila de la misma semana
-    const usedInOtherRows = getUsedAssignmentIds(rowId);
-    if (usedInOtherRows.has(newAssignmentId)) {
-        if (window.NotificationUtils) {
-            window.NotificationUtils.warning('Esa asignación ya fue agregada en otra fila de esta semana. Selecciona una distinta.');
-        }
-        const selectEl = document.querySelector(`.ts-assignment-select[data-row-id="${rowId}"]`);
-        if (selectEl) {
-            selectEl.value = timesheetDraft[rowId].assignmentId;
-        }
-        return;
-    }
-
     timesheetDraft[rowId].assignmentId = newAssignmentId;
-
-    const assignment = userAssignments.find(a => getAssignmentIdFromObj(a) === newAssignmentId);
-    const ticketInput = document.querySelector(`.ts-ticket-input[data-row-id="${rowId}"]`);
-    if (ticketInput) {
-        ticketInput.value = '...';
-    }
-
-    if (assignment && window.PortalDB && window.PortalDB.getNextTicket) {
-        try {
-            const ticketRes = await window.PortalDB.getNextTicket(
-                assignment.companyId,
-                newAssignmentId,
-                assignment.projectId,
-                assignment.supportId,
-                assignment.assignmentType
-            );
-            if (ticketRes && ticketRes.success && ticketRes.nextTicket) {
-                timesheetDraft[rowId].ticket = ticketRes.nextTicket;
-            }
-        } catch (e) {
-            console.error('Error calculando ticket en cambio de asignación:', e);
-        }
-    }
-
-    // Actualizar inmediatamente el input de ticket en el DOM
-    if (ticketInput) {
-        ticketInput.value = timesheetDraft[rowId].ticket || '';
-    }
-
     saveTimesheetDraft();
-    
-    // Re-render inmediato (modo rápido sin esperar recarga de BD) para refrescar opciones deshabilitadas y ticket
+
+    // Re-render inmediato para actualizar lista de tickets pendientes relevantes a esa asignación
     await renderTimesheetGrid({ skipSync: true });
 
     // Sincronizar borradores con horas en MongoDB en segundo plano
@@ -4574,15 +4835,62 @@ async function onAssignmentChange(rowId, newAssignmentId) {
 window.onAssignmentChange = onAssignmentChange;
 
 /**
+ * Cambiar modo manual / desplegable del campo de ticket en una fila
+ */
+async function toggleManualTicketMode(rowId, enableManual) {
+    if (!timesheetDraft[rowId]) return;
+    if (enableManual) {
+        manualTicketRowIds.add(rowId);
+    } else {
+        manualTicketRowIds.delete(rowId);
+        // Si el ticket manual no pertenece al catálogo, limpiarlo para mostrar la lista
+        const cur = normalizeTicketKey(timesheetDraft[rowId].ticket);
+        const inCatalog = cur && consultorPendingTickets.some(pt => normalizeTicketKey(pt.ticketCode) === cur);
+        if (!inCatalog) {
+            timesheetDraft[rowId].ticket = '';
+            saveTimesheetDraft();
+        }
+    }
+    await renderTimesheetGrid({ skipSync: true });
+    if (enableManual) {
+        const input = document.querySelector(`.ts-ticket-input[data-row-id="${rowId}"]`);
+        if (input) input.focus();
+    }
+}
+window.toggleManualTicketMode = toggleManualTicketMode;
+
+/**
+ * Manejar selección desde el menú desplegable de tickets pendientes
+ */
+async function onTicketSelectChange(rowId, value) {
+    if (!timesheetDraft[rowId]) return;
+    if (value === '__MANUAL__') {
+        await toggleManualTicketMode(rowId, true);
+        return;
+    }
+    manualTicketRowIds.delete(rowId);
+    onTicketChange(rowId, value);
+    await renderTimesheetGrid({ skipSync: true });
+}
+window.onTicketSelectChange = onTicketSelectChange;
+
+/**
  * Handle changing ticket field in a row
  */
 function onTicketChange(rowId, ticketVal) {
     if (timesheetDraft[rowId]) {
-        timesheetDraft[rowId].ticket = ticketVal.trim();
+        const cleanVal = String(ticketVal || '').trim();
+        timesheetDraft[rowId].ticket = cleanVal;
         saveTimesheetDraft();
-        
+
+        // Actualizar badge acumulado de la fila y todas las filas con el mismo ticket
+        const tr = document.querySelector(`tr[data-row-id="${rowId}"]`);
+        const badge = tr ? tr.querySelector('.ts-ticket-accum') : null;
+        if (badge) badge.dataset.ticketCode = cleanVal;
+        updateTicketAccumulatedBadges();
+
         // Sincronizar todos los borradores del día en MongoDB
-        DAY_KEYS.forEach(async (dayKey, dayIndex) => {
+        DAY_KEYS.forEach(async (dayKey) => {
             const cell = timesheetDraft[rowId].days[dayKey];
             if (cell && cell.hours > 0) {
                 await saveDraftCellToMongoDB(rowId, dayKey, cell.hours, cell.detail || '');
@@ -4723,7 +5031,7 @@ async function submitWeeklyTimesheet(entries, totalHours, options = {}) {
     const isAdditionalMode = Boolean(options && options.isAdditionalMode);
     const weekStartStr = toISODate(currentWeekStart);
     const sundayStr = toISODate(getSunday(currentWeekStart));
-    
+
     // Check if already submitted (solo bloquear si NO es envío de horas adicionales)
     const existing = window.PortalDB.getTimesheetByWeek(currentUser.userId, weekStartStr);
     if (!isAdditionalMode && existing && (existing.status === 'Pendiente' || existing.status === 'Validado' || existing.status === 'Aprobado')) {
@@ -4735,7 +5043,7 @@ async function submitWeeklyTimesheet(entries, totalHours, options = {}) {
 
     // Nota: La bolsa de horas (maxHours) es confidencial para el consultor.
     // El backend evalúa silenciosamente si existen horas extras y alerta solo al Administrador.
-    
+
     if (!skipConfirm && !confirm(`¿Enviar ${isAdditionalMode ? 'horas adicionales' : 'timesheet'} de la semana ${formatShortDate(currentWeekStart)} — ${formatShortDate(getSunday(currentWeekStart))}?\n\nTotal: ${totalHours.toFixed(1)} horas en ${entries.length} asignación(es)`)) {
         return;
     }
@@ -4753,7 +5061,7 @@ async function submitWeeklyTimesheet(entries, totalHours, options = {}) {
     if (draftBtn) {
         draftBtn.disabled = true;
     }
-    
+
     try {
         // 1. Recolectar IDs únicos de borradores y reportes previos para eliminarlos UNA sola vez
         // En modo adicional: NUNCA borrar los reportes ya enviados/aprobados, solo los borradores de las celdas nuevas
@@ -4793,12 +5101,12 @@ async function submitWeeklyTimesheet(entries, totalHours, options = {}) {
                 )
             );
         }
- 
+
         // 2. Crear los nuevos reportes permanentes en MongoDB
         const generatedReportIds = isAdditionalMode && existing && Array.isArray(existing.generatedReportIds)
             ? [...existing.generatedReportIds]
             : [];
-        
+
         for (const entry of entries) {
             for (let i = 0; i < 7; i++) {
                 const dk = DAY_KEYS[i];
@@ -4807,19 +5115,20 @@ async function submitWeeklyTimesheet(entries, totalHours, options = {}) {
                     const cellDate = new Date(currentWeekStart);
                     cellDate.setDate(cellDate.getDate() + i);
                     const dateStr = toISODate(cellDate);
-                    
-                    const assignment = userAssignments.find(a => 
-                        (a.assignmentId === entry.assignmentId || 
-                         a.projectAssignmentId === entry.assignmentId || 
-                         a.taskAssignmentId === entry.assignmentId)
+
+                    const assignment = userAssignments.find(a =>
+                    (a.assignmentId === entry.assignmentId ||
+                        a.projectAssignmentId === entry.assignmentId ||
+                        a.taskAssignmentId === entry.assignmentId)
                     );
-                    
+
                     if (assignment) {
                         const reportId = 'REP' + Math.random().toString(36).substring(2, 6).toUpperCase() + Date.now().toString().slice(-4);
                         const serializedDesc = serializeDescription(entry.ticket, dayData.detail);
-                        
+
                         const reportData = {
                             reportId,
+                            rowId: entry.rowId || null,
                             userId: currentUser.userId,
                             assignmentId: entry.assignmentId,
                             assignmentType: entry.assignmentType,
@@ -4836,11 +5145,11 @@ async function submitWeeklyTimesheet(entries, totalHours, options = {}) {
                             isAdditionalSubmission: isAdditionalMode,
                             suppressNotification: true
                         };
-                        
+
                         if (assignment.supportId) reportData.supportId = assignment.supportId;
                         else if (assignment.linkedSupportId) reportData.supportId = assignment.linkedSupportId;
                         if (assignment.projectId) reportData.projectId = assignment.projectId;
-                        
+
                         const result = await window.PortalDB.createReport(reportData);
                         if (result.success && result.report) {
                             generatedReportIds.push(result.report.id || result.report.reportId);
@@ -4852,7 +5161,7 @@ async function submitWeeklyTimesheet(entries, totalHours, options = {}) {
                 }
             }
         }
-        
+
         // 3. Reconstruir desde MongoDB y limpiar borrador local
         const deterministicTsId = `ts_${currentUser.userId}_${weekStartStr.replace(/-/g, '')}`;
         if (!isAdditionalMode) {
@@ -4869,12 +5178,12 @@ async function submitWeeklyTimesheet(entries, totalHours, options = {}) {
                 submittedAt: new Date().toISOString()
             });
         }
-        
+
         // Clean localStorage draft
         const key = `ts_draft_${currentUser.userId}_${weekStartStr}`;
         localStorage.removeItem(key);
         currentDraftWeek = null;
-        
+
         // Limpiar alertas viejas de rechazo del consultor al reenviar su timesheet
         if (Array.isArray(_cachedConsultorNotifications)) {
             const rejectedNotifs = _cachedConsultorNotifications.filter(n => n.type === 'report_rejected');
@@ -4887,7 +5196,7 @@ async function submitWeeklyTimesheet(entries, totalHours, options = {}) {
 
         // Send 1 consolidated notification to admin linked to this timesheetId
         if (typeof sendNotification === 'function') {
-            await sendNotification('admin', 'report_created', 
+            await sendNotification('admin', 'report_created',
                 isAdditionalMode ? 'Horas Adicionales en Timesheet' : 'Nuevo Timesheet Semanal',
                 isAdditionalMode
                     ? `${currentUser.name} envió ${totalHours.toFixed(1)} hrs adicionales para la semana ${formatShortDate(currentWeekStart)} — ${formatShortDate(getSunday(currentWeekStart))}`
@@ -4895,7 +5204,7 @@ async function submitWeeklyTimesheet(entries, totalHours, options = {}) {
                 deterministicTsId
             );
         }
-        
+
         if (window.NotificationUtils) {
             window.NotificationUtils.success(
                 isAdditionalMode
@@ -4904,9 +5213,9 @@ async function submitWeeklyTimesheet(entries, totalHours, options = {}) {
                 4000
             );
         }
-        
+
         await renderTimesheetGrid();
-        
+
     } catch (error) {
         console.error('Error enviando timesheet:', error);
         if (window.NotificationUtils) {
@@ -4924,18 +5233,18 @@ async function submitWeeklyTimesheet(entries, totalHours, options = {}) {
  */
 function checkRejectedTimesheets() {
     if (!currentUser) return;
-    
+
     const allTs = window.PortalDB.getTimesheetsByUser(currentUser.userId);
     const rejected = allTs.filter(ts => ts.status === 'Rechazado');
-    
+
     const alert = document.getElementById('rejectedTimesheetsAlert');
     const list = document.getElementById('rejectedTimesheetsList');
-    
+
     if (rejected.length === 0) {
         if (alert) alert.style.display = 'none';
         return;
     }
-    
+
     if (alert) alert.style.display = 'block';
     if (list) {
         list.innerHTML = rejected.map(ts => `
@@ -4959,13 +5268,13 @@ function checkRejectedTimesheets() {
 async function reopenRejectedTimesheet(timesheetId) {
     const ts = Object.values(window.PortalDB.getTimesheets()).find(t => t.timesheetId === timesheetId);
     if (!ts) return;
-    
+
     // Navigate to that week
     currentWeekStart = new Date(ts.weekStart + 'T00:00:00');
-    
+
     // Update status to Borrador so it can be re-edited
     window.PortalDB.updateTimesheet(timesheetId, { status: 'Borrador' });
-    
+
     // Convertir reportes rechazados a borradores en MongoDB Atlas
     if (ts.generatedReportIds && ts.generatedReportIds.length > 0) {
         try {
@@ -4975,19 +5284,22 @@ async function reopenRejectedTimesheet(timesheetId) {
                 if (report) {
                     const dateStr = report.reportDate || report.date;
                     const aId = report.assignmentId;
-                    const rowId = ts.entries?.find(e => e.assignmentId === aId)?.rowId || generateRowId();
+                    const rowId = report.rowId || ts.entries?.find(e => e.assignmentId === aId && (e.ticket || '') === (report.ticket || ''))?.rowId || generateRowId();
                     const draftReportId = `rep_draft_${currentUser.userId}_${rowId}_${dateStr.split('T')[0].replace(/-/g, '')}`;
-                    
+
                     // Crear el borrador correspondiente en la BD
                     await window.PortalDB.createReport({
                         reportId: draftReportId,
+                        rowId: rowId,
                         userId: currentUser.userId,
                         assignmentId: aId,
                         assignmentType: report.assignmentType,
                         companyId: report.companyId,
                         moduleId: report.moduleId,
                         title: report.title,
+                        ticket: report.ticket || '',
                         description: report.description,
+                        evidence: Array.isArray(report.evidence) ? report.evidence : [],
                         hours: report.hours,
                         date: dateStr,
                         reportDate: dateStr,
@@ -4995,7 +5307,7 @@ async function reopenRejectedTimesheet(timesheetId) {
                         supportId: report.supportId || undefined,
                         projectId: report.projectId || undefined
                     });
-                    
+
                     // Eliminar el reporte rechazado antiguo
                     await window.PortalDB.deleteReport(reportId);
                 }
@@ -5004,9 +5316,9 @@ async function reopenRejectedTimesheet(timesheetId) {
             console.error('Error al convertir reportes rechazados a borradores:', e);
         }
     }
-    
+
     await renderTimesheetGrid();
-    
+
     if (window.NotificationUtils) {
         window.NotificationUtils.info('Timesheet reabierto para corrección. Edita y vuelve a enviar.');
     }
@@ -5046,18 +5358,18 @@ async function switchConsultorView(viewName) {
     document.querySelectorAll('.consultor-sidebar .menu-item').forEach(item => {
         item.classList.toggle('active', item.dataset.view === finalViewName);
     });
-    
+
     // Toggle views
     document.querySelectorAll('.consultor-view').forEach(v => {
         v.classList.remove('active');
         v.style.display = 'none';
     });
-    
+
     if (targetView) {
         targetView.classList.add('active');
         targetView.style.display = 'block';
     }
-    
+
     if (finalViewName === 'historial') {
         renderHistorial();
     } else if (finalViewName === 'contratos') {
@@ -5073,7 +5385,7 @@ async function switchConsultorView(viewName) {
 async function renderHistorial() {
     const tbody = document.getElementById('historialBody');
     if (!tbody || !currentUser) return;
-    
+
     // Sincronizar borradores y reportes desde MongoDB Atlas
     if (window.PortalDB && window.PortalDB.getReportsByUser) {
         try {
@@ -5082,17 +5394,17 @@ async function renderHistorial() {
             console.error('Error al sincronizar reportes desde la BD:', e);
         }
     }
-    
+
     const allTs = window.PortalDB.getTimesheetsByUser(currentUser.userId);
-    
+
     if (allTs.length === 0) {
         tbody.innerHTML = '<tr><td colspan="6" class="empty-cell"><i class="fa-solid fa-inbox"></i> No hay timesheets anteriores</td></tr>';
         return;
     }
-    
+
     // Sort by weekStart desc
     allTs.sort((a, b) => new Date(b.weekStart) - new Date(a.weekStart));
-    
+
     tbody.innerHTML = allTs.map(ts => {
         let badgeHtml = '';
         if (ts.status === 'Aprobado') {
@@ -5118,7 +5430,7 @@ async function renderHistorial() {
                 </td>
                 <td>${badgeHtml}</td>
                 <td style="color:#64748b; font-size:0.85rem;">
-                    ${ts.submittedAt ? new Date(ts.submittedAt).toLocaleDateString('es-MX', { year:'numeric', month:'short', day:'numeric' }) : '—'}
+                    ${ts.submittedAt ? new Date(ts.submittedAt).toLocaleDateString('es-MX', { year: 'numeric', month: 'short', day: 'numeric' }) : '—'}
                 </td>
                 <td>
                     <button class="btn btn-secondary" style="padding:5px 12px; font-size:0.82rem; border-radius:6px;" onclick="showConsultorTimesheetDetailModal('${ts.timesheetId}')" title="Ver detalle y evidencias de esta semana">
@@ -5185,18 +5497,14 @@ function showConsultorReportDetailModal(report) {
         ? `
             <div style="margin-top:14px;">
                 <div style="font-size:0.82rem; font-weight:700; color:${isDark ? '#cbd5e1' : '#334155'}; margin-bottom:8px;">
-                    <i class="fa-solid fa-paperclip" style="color:#0284c7;"></i> Evidencias adjuntas (${evidences.length}) — clic para ampliar:
+                    <i class="fa-solid fa-paperclip" style="color:#0284c7;"></i> Evidencias adjuntas (${evidences.length}) — clic para ver o descargar:
                 </div>
                 <div style="display:flex; flex-wrap:wrap; gap:10px;">
-                    ${evidences.map(ev => `
-                        <div style="width:86px; height:86px; border-radius:8px; overflow:hidden; border:1px solid ${borderCol}; cursor:pointer; background:#0f172a;" onclick="const img=this.querySelector('img'); if(img) window.previewEvidenceFull(img.src, img.alt)">
-                            <img src="${ev.url}" alt="${(ev.name || 'Evidencia').replace(/"/g, '&quot;')}" style="width:100%; height:100%; object-fit:cover;">
-                        </div>
-                    `).join('')}
+                    ${evidences.map(ev => renderConsultorEvidenceCard(ev, { size: 86 })).join('')}
                 </div>
             </div>
         `
-        : `<p style="margin:12px 0 0; font-size:0.82rem; color:#94a3b8; font-style:italic;">Sin capturas adjuntas en este registro.</p>`;
+        : `<p style="margin:12px 0 0; font-size:0.82rem; color:#94a3b8; font-style:italic;">Sin archivos ni capturas adjuntas en este registro.</p>`;
 
     const tsId = (currentUser && weekStartStr) ? `ts_${currentUser.userId}_${weekStartStr.replace(/-/g, '')}` : '';
 
@@ -5272,7 +5580,7 @@ async function showConsultorTimesheetDetailModal(timesheetId) {
 
     // Asegurar datos frescos de reportes/timesheets
     if (currentUser && window.PortalDB && window.PortalDB.getReportsByUser) {
-        try { await window.PortalDB.getReportsByUser(currentUser.userId); } catch (_) {}
+        try { await window.PortalDB.getReportsByUser(currentUser.userId); } catch (_) { }
     }
 
     const timesheets = (window.PortalDB && window.PortalDB.getTimesheets) ? (window.PortalDB.getTimesheets() || {}) : {};
@@ -5316,18 +5624,14 @@ async function showConsultorTimesheetDetailModal(timesheetId) {
                         ? `
                             <div style="margin-top:8px;">
                                 <div style="font-size:0.76rem; font-weight:600; color:#64748b; margin-bottom:6px;">
-                                    <i class="fa-solid fa-paperclip" style="color:#0284c7;"></i> Evidencias adjuntas (${evidences.length}) — clic para ampliar:
+                                    <i class="fa-solid fa-paperclip" style="color:#0284c7;"></i> Evidencias adjuntas (${evidences.length}) — clic para ver o descargar:
                                 </div>
                                 <div style="display:flex; flex-wrap:wrap; gap:8px;">
-                                    ${evidences.map(ev => `
-                                        <div style="width:74px; height:74px; border-radius:8px; overflow:hidden; border:1px solid ${borderCol}; cursor:pointer; background:#0f172a;" onclick="const img=this.querySelector('img'); if(img) window.previewEvidenceFull(img.src, img.alt)">
-                                            <img src="${ev.url}" alt="${(ev.name || 'Evidencia').replace(/"/g, '&quot;')} — ${DAY_NAMES[idx]}" style="width:100%; height:100%; object-fit:cover;">
-                                        </div>
-                                    `).join('')}
+                                    ${evidences.map(ev => renderConsultorEvidenceCard(ev, { size: 74, labelSuffix: DAY_NAMES[idx] })).join('')}
                                 </div>
                             </div>
                         `
-                        : `<div style="margin-top:6px; font-size:0.76rem; color:#94a3b8; font-style:italic;">Sin capturas adjuntas</div>`;
+                        : `<div style="margin-top:6px; font-size:0.76rem; color:#94a3b8; font-style:italic;">Sin archivos adjuntos</div>`;
 
                     const safeDetail = (dayData.detail || '').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>');
                     daysHtml += `
@@ -5472,7 +5776,7 @@ window.requestTimesheetCorrection = requestTimesheetCorrection;
 
 // === OVERRIDE: loadUserAssignments should also render the grid ===
 const _originalLoadUserAssignments = loadUserAssignments;
-loadUserAssignments = async function() {
+loadUserAssignments = async function () {
     await _originalLoadUserAssignments.call(this);
     // After assignments are loaded, render the timesheet grid
     setTimeout(() => {
@@ -5511,13 +5815,13 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 // Función global para reintentar la carga del portal del consultor
-window.retryLoadingConsultor = function() {
+window.retryLoadingConsultor = function () {
     console.log('🔄 Reintentando cargar portal de consultor...');
     loadUserAssignments();
 };
 
 // Función para alternar el sidebar colapsable en móvil
-window.toggleMobileSidebar = function() {
+window.toggleMobileSidebar = function () {
     const wrapper = document.querySelector('.content-wrapper');
     if (wrapper) {
         wrapper.classList.toggle('sidebar-open');
@@ -5558,7 +5862,7 @@ async function loadConsultorContracts() {
         }
 
         const { contratoMarco, proyectos, soportes } = json.data;
-        
+
         // Calcular pendientes
         let pendingCount = 0;
         if (!contratoMarco.hasSigned) pendingCount++;
@@ -5820,7 +6124,7 @@ async function submitConsultorSignedDoc(entityType, targetId, documentType, file
     }
 
     const reader = new FileReader();
-    reader.onload = async function(e) {
+    reader.onload = async function (e) {
         const base64Data = e.target.result.split(',')[1];
         try {
             const token = localStorage.getItem('arvic_token') || sessionStorage.getItem('arvic_token');
@@ -5861,4 +6165,4 @@ async function submitConsultorSignedDoc(entityType, targetId, documentType, file
 window.loadConsultorContracts = loadConsultorContracts;
 window.downloadConsultorProjectConvenio = downloadConsultorProjectConvenio;
 window.downloadConsultorSupportConvenio = downloadConsultorSupportConvenio;
-window.submitConsultorSignedDoc = submitConsultorSignedDoc;
+window.submitConsultorSignedDoc = submitConsultorSignedDoc;

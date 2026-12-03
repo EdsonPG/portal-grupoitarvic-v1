@@ -3816,6 +3816,7 @@ const OPERATIONAL_ADMIN_ALLOWED_SECTIONS = [
     'panel-general',
     'proyectos',
     'soportes',
+    'tickets-abiertos',
     'lista-asignaciones',
     'lista-soportes-asignados',
     'lista-proyectos-asignados',
@@ -3960,6 +3961,8 @@ async function setPMActiveCompany(companyId, navigateToSection = null) {
         if (typeof updateProjectAssignmentsList === 'function') await updateProjectAssignmentsList();
     } else if (currentSection === 'taskAssignments') {
         if (typeof filterTasks === 'function') await filterTasks();
+    } else if (currentSection === 'tickets-abiertos') {
+        if (typeof renderTicketsAbiertosSection === 'function') await renderTicketsAbiertosSection();
     } else if (currentSection === 'panel-general') {
         renderPanelGeneral();
     }
@@ -4369,6 +4372,7 @@ const SECTION_TO_HUB_MAP = {
     'modulos': 'catalogos',
     'tarifario': 'catalogos',
     'machotes': 'catalogos',
+    'tickets-abiertos': 'catalogos',
     
     // Asignaciones
     'lista-asignaciones': 'asignaciones',
@@ -4449,6 +4453,10 @@ async function loadSectionData(sectionName) {
 
             case 'machotes':
                 await renderMachotesSection();
+                break;
+
+            case 'tickets-abiertos':
+                await renderTicketsAbiertosSection();
                 break;
                 
             case 'lista-asignaciones':
@@ -5398,13 +5406,9 @@ async function viewReport(reportId) {
                     </div>
                     ${report.evidence && report.evidence.length > 0 ? `
                     <div style="margin-top:14px;">
-                        <p style="margin:0 0 8px 0; font-weight:600; color:#475569; font-size:0.86rem;"><i class="fa-solid fa-paperclip"></i> Evidencias / Capturas adjuntas (${report.evidence.length}):</p>
+                        <p style="margin:0 0 8px 0; font-weight:600; color:#475569; font-size:0.86rem;"><i class="fa-solid fa-paperclip"></i> Evidencias y Archivos adjuntos (${report.evidence.length}):</p>
                         <div style="display:flex; flex-wrap:wrap; gap:10px;">
-                            ${report.evidence.map(ev => `
-                                <div style="width:96px; height:96px; border-radius:8px; overflow:hidden; border:1px solid #cbd5e1; cursor:pointer; background:#0f172a; box-shadow:0 2px 6px rgba(0,0,0,0.12);" onclick="const img = this.querySelector('img'); if(img) window.previewEvidenceFull(img.src, img.alt)">
-                                    <img src="${ev.url}" alt="${escapeAdminHtml(ev.name || 'Evidencia')}" style="width:100%; height:100%; object-fit:cover;" title="Clic para ampliar">
-                                </div>
-                            `).join('')}
+                            ${report.evidence.map(ev => renderAdminEvidenceCard(ev, { size: 96 })).join('')}
                         </div>
                     </div>
                     ` : ''}
@@ -11956,8 +11960,6 @@ async function deactivateTask(taskId) {
 
         const result = await window.PortalDB.updateTaskAssignment(taskId, { isActive: false });
         if (detailTaskCompany) detailTaskCompany.textContent = company ? company.name : 'N/A';
-        if (detailTaskSupport) detailTaskSupport.textContent = support ? support.name : 'N/A';
-        if (detailTaskModule) detailTaskModule.textContent = module ? module.name : 'N/A';
         if (detailTaskDescription) detailTaskDescription.textContent = task.descripcion || 'Sin descripción';
         
         if (detailTaskTarifaConsultor) detailTaskTarifaConsultor.textContent = formatCurrency(task.tarifaConsultor);
@@ -13057,33 +13059,157 @@ async function refreshAdminPermRequestsBadge() {
 // Make renderAdminTimesheets globally accessible
 window.renderAdminTimesheets = renderAdminTimesheets;
 
-if (typeof window.previewEvidenceFull !== 'function') {
-    window.previewEvidenceFull = function(imgUrl, title) {
-        let modal = document.getElementById('evidencePreviewModal');
-        if (!modal) {
-            modal = document.createElement('div');
-            modal.id = 'evidencePreviewModal';
-            modal.className = 'modal';
-            modal.style.cssText = 'display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.85); z-index:99999; justify-content:center; align-items:center; padding:20px;';
-            modal.innerHTML = `
-                <div style="position:relative; max-width:92%; max-height:92%; display:flex; flex-direction:column; align-items:center;">
-                    <div style="display:flex; justify-content:space-between; width:100%; color:white; margin-bottom:10px;">
-                        <span id="evidencePreviewTitle" style="font-weight:600; font-size:1.05rem;"></span>
-                        <button type="button" onclick="document.getElementById('evidencePreviewModal').style.display='none'" style="background:none; border:none; color:white; font-size:1.8rem; cursor:pointer;">&times;</button>
-                    </div>
-                    <img id="evidencePreviewImg" src="" style="max-width:100%; max-height:80vh; object-fit:contain; border-radius:8px; box-shadow:0 10px 30px rgba(0,0,0,0.5);">
-                </div>
-            `;
-            modal.onclick = (e) => {
-                if (e.target === modal) modal.style.display = 'none';
-            };
-            document.body.appendChild(modal);
-        }
-        document.getElementById('evidencePreviewTitle').textContent = title || 'Evidencia de Trabajo';
-        document.getElementById('evidencePreviewImg').src = imgUrl;
-        modal.style.display = 'flex';
-    };
+function isAdminEvidenceImage(ev) {
+    if (!ev) return false;
+    const mime = String(ev.mimeType || '').toLowerCase();
+    const url = String(ev.url || '');
+    const name = String(ev.name || '');
+    if (mime.startsWith('image/') || url.startsWith('data:image/')) return true;
+    return /\.(png|jpe?g|gif|webp|bmp|svg)(\?|$)/i.test(name);
 }
+
+function getAdminEvidenceFileMeta(ev) {
+    const name = String(ev?.name || 'Archivo');
+    const mime = String(ev?.mimeType || '').toLowerCase();
+    const url = String(ev?.url || '');
+    const ext = (name.includes('.') ? name.split('.').pop() : '').toLowerCase();
+
+    if (ext === 'pdf' || mime === 'application/pdf' || url.startsWith('data:application/pdf')) {
+        return { icon: 'fa-file-pdf', color: '#dc2626', bg: '#fef2f2', label: 'PDF', isPdf: true };
+    }
+    if (['xls', 'xlsx', 'csv', 'ods'].includes(ext) || mime.includes('spreadsheet') || mime.includes('excel') || mime.includes('csv')) {
+        return { icon: 'fa-file-excel', color: '#16a34a', bg: '#f0fdf4', label: ext ? ext.toUpperCase() : 'EXCEL', isPdf: false };
+    }
+    if (['doc', 'docx', 'odt', 'rtf'].includes(ext) || mime.includes('word') || mime.includes('document')) {
+        return { icon: 'fa-file-word', color: '#2563eb', bg: '#eff6ff', label: ext ? ext.toUpperCase() : 'WORD', isPdf: false };
+    }
+    if (['ppt', 'pptx'].includes(ext) || mime.includes('presentation') || mime.includes('powerpoint')) {
+        return { icon: 'fa-file-powerpoint', color: '#ea580c', bg: '#fff7ed', label: ext ? ext.toUpperCase() : 'PPT', isPdf: false };
+    }
+    if (['zip', 'rar', '7z', 'gz'].includes(ext) || mime.includes('zip') || mime.includes('rar')) {
+        return { icon: 'fa-file-zipper', color: '#7c3aed', bg: '#f5f3ff', label: ext ? ext.toUpperCase() : 'ZIP', isPdf: false };
+    }
+    if (['txt', 'log', 'json', 'xml', 'md'].includes(ext) || mime.startsWith('text/')) {
+        return { icon: 'fa-file-lines', color: '#475569', bg: '#f1f5f9', label: ext ? ext.toUpperCase() : 'TXT', isPdf: false };
+    }
+    return { icon: 'fa-file', color: '#0284c7', bg: '#f0f9ff', label: ext ? ext.toUpperCase().slice(0, 5) : 'DOC', isPdf: false };
+}
+
+function downloadAdminEvidenceFile(fileUrl, fileName = 'evidencia') {
+    try {
+        if (String(fileUrl || '').startsWith('data:')) {
+            const parts = fileUrl.split(',');
+            const mimeMatch = parts[0].match(/data:([^;]+);/);
+            const mime = mimeMatch ? mimeMatch[1] : 'application/octet-stream';
+            const byteStr = atob(parts[1] || '');
+            const ab = new ArrayBuffer(byteStr.length);
+            const ia = new Uint8Array(ab);
+            for (let i = 0; i < byteStr.length; i++) ia[i] = byteStr.charCodeAt(i);
+            const blob = new Blob([ab], { type: mime });
+            const blobUrl = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = blobUrl;
+            a.download = fileName || 'evidencia';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            setTimeout(() => URL.revokeObjectURL(blobUrl), 2500);
+        } else {
+            const a = document.createElement('a');
+            a.href = fileUrl;
+            a.download = fileName || 'evidencia';
+            a.target = '_blank';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+        }
+    } catch (err) {
+        console.error('Error descargando evidencia:', err);
+        window.open(fileUrl, '_blank');
+    }
+}
+
+function renderAdminEvidenceCard(ev, options = {}) {
+    const { size = 92, labelSuffix = '' } = options;
+    const fullTitle = labelSuffix ? `${ev.name || 'Evidencia'} - ${labelSuffix}` : (ev.name || 'Evidencia');
+    if (isAdminEvidenceImage(ev)) {
+        return `
+            <div style="width:${size}px; height:${size}px; border-radius:8px; overflow:hidden; border:1px solid #cbd5e1; cursor:pointer; background:#0f172a; box-shadow:0 2px 6px rgba(0,0,0,0.12);" onclick="const img = this.querySelector('img'); if(img) window.previewEvidenceFull(img.src, img.alt, 'image/*')">
+                <img src="${ev.url}" alt="${escapeAdminHtml(fullTitle)}" style="width:100%; height:100%; object-fit:cover;" title="Clic para ampliar">
+            </div>
+        `;
+    }
+    const meta = getAdminEvidenceFileMeta(ev);
+    const shortName = (ev.name || 'Documento').length > 15 ? (ev.name || 'Documento').slice(0, 13) + '…' : (ev.name || 'Documento');
+    const key = `adm_ev_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    window._adminEvidenceCache = window._adminEvidenceCache || {};
+    window._adminEvidenceCache[key] = { url: ev.url, name: ev.name || 'Documento', mimeType: ev.mimeType || '' };
+    return `
+        <div style="width:${size + 18}px; height:${size}px; border-radius:8px; border:1px solid #cbd5e1; cursor:pointer; background:${meta.bg}; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:6px; gap:4px; text-align:center; box-sizing:border-box; box-shadow:0 2px 6px rgba(0,0,0,0.08);" title="${escapeAdminHtml(fullTitle)} (Clic para ver o descargar)" onclick="window.openAdminCachedEvidence('${key}')">
+            <i class="fa-solid ${meta.icon}" style="font-size:1.7rem; color:${meta.color};"></i>
+            <span style="font-size:0.68rem; font-weight:700; color:${meta.color}; line-height:1;">${meta.label}</span>
+            <span style="font-size:0.68rem; color:#334155; width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeAdminHtml(shortName)}</span>
+        </div>
+    `;
+}
+
+window.openAdminCachedEvidence = function(key) {
+    const item = window._adminEvidenceCache && window._adminEvidenceCache[key];
+    if (!item) return;
+    window.previewEvidenceFull(item.url, item.name, item.mimeType);
+};
+
+window.previewEvidenceFull = function(fileUrl, title, mimeType = '') {
+    const fakeEv = { url: fileUrl, name: title || 'Evidencia de Trabajo', mimeType };
+    const isImg = isAdminEvidenceImage(fakeEv);
+    const meta = getAdminEvidenceFileMeta(fakeEv);
+
+    if (!isImg && !meta.isPdf) {
+        downloadAdminEvidenceFile(fileUrl, title || 'evidencia');
+        return;
+    }
+
+    let modal = document.getElementById('evidencePreviewModal');
+    if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'evidencePreviewModal';
+        modal.className = 'modal';
+        modal.style.cssText = 'display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.85); z-index:99999; justify-content:center; align-items:center; padding:20px; box-sizing:border-box;';
+        modal.innerHTML = `
+            <div style="position:relative; width:min(940px, 94%); max-height:92%; display:flex; flex-direction:column; align-items:center;">
+                <div style="display:flex; justify-content:space-between; align-items:center; width:100%; color:white; margin-bottom:10px; gap:12px;">
+                    <span id="evidencePreviewTitle" style="font-weight:600; font-size:1.05rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></span>
+                    <div style="display:flex; align-items:center; gap:10px;">
+                        <button type="button" id="evidencePreviewDownloadBtn" style="background:#0284c7; border:none; color:white; font-size:0.84rem; font-weight:600; padding:6px 12px; border-radius:8px; cursor:pointer;">
+                            <i class="fa-solid fa-download"></i> Descargar
+                        </button>
+                        <button type="button" onclick="document.getElementById('evidencePreviewModal').style.display='none'" style="background:none; border:none; color:white; font-size:1.8rem; cursor:pointer; line-height:1;">&times;</button>
+                    </div>
+                </div>
+                <img id="evidencePreviewImg" src="" style="display:none; max-width:100%; max-height:80vh; object-fit:contain; border-radius:8px; box-shadow:0 10px 30px rgba(0,0,0,0.5);">
+                <iframe id="evidencePreviewPdf" src="" style="display:none; width:100%; height:78vh; border:none; border-radius:8px; background:white;"></iframe>
+            </div>
+        `;
+        modal.onclick = (e) => {
+            if (e.target === modal) modal.style.display = 'none';
+        };
+        document.body.appendChild(modal);
+    }
+    document.getElementById('evidencePreviewTitle').textContent = title || 'Evidencia de Trabajo';
+    const imgEl = document.getElementById('evidencePreviewImg');
+    const pdfEl = document.getElementById('evidencePreviewPdf');
+    const dlBtn = document.getElementById('evidencePreviewDownloadBtn');
+    if (dlBtn) dlBtn.onclick = () => downloadAdminEvidenceFile(fileUrl, title || 'evidencia');
+
+    if (isImg) {
+        if (pdfEl) { pdfEl.style.display = 'none'; pdfEl.src = ''; }
+        if (imgEl) { imgEl.src = fileUrl; imgEl.style.display = 'block'; }
+    } else {
+        if (imgEl) { imgEl.style.display = 'none'; imgEl.src = ''; }
+        if (pdfEl) { pdfEl.src = fileUrl; pdfEl.style.display = 'block'; }
+    }
+    modal.style.display = 'flex';
+};
 
 async function viewAdminTimesheetDetail(timesheetId) {
     let timesheets = window.PortalDB.getTimesheets ? window.PortalDB.getTimesheets() : {};
@@ -13111,11 +13237,40 @@ async function viewAdminTimesheetDetail(timesheetId) {
     const DAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
     const DAY_NAMES = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
 
+    // Calcular acumulado de horas por ticket dentro del timesheet (si hay múltiples filas con el mismo ticket)
+    const ticketSummaryMap = {};
+    if (ts.entries && Array.isArray(ts.entries)) {
+        ts.entries.forEach((entry) => {
+            const tCode = String(entry.ticket || '').trim();
+            if (!tCode) return;
+            const tKey = tCode.toUpperCase();
+            if (!ticketSummaryMap[tKey]) ticketSummaryMap[tKey] = { ticket: tCode, hours: 0, rows: 0 };
+            let entryHrs = 0;
+            DAY_KEYS.forEach(dk => { entryHrs += Number(entry.days?.[dk]?.hours || 0); });
+            ticketSummaryMap[tKey].hours = Number((ticketSummaryMap[tKey].hours + entryHrs).toFixed(2));
+            ticketSummaryMap[tKey].rows += 1;
+        });
+    }
+    const repeatedTickets = Object.values(ticketSummaryMap).filter(t => t.rows > 1);
     let entriesHtml = '';
+    if (repeatedTickets.length > 0) {
+        entriesHtml += `
+            <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:10px; padding:12px 14px; margin-bottom:14px;">
+                <div style="font-size:0.78rem; font-weight:700; color:#1e40af; margin-bottom:6px;">
+                    <i class="fa-solid fa-layer-group"></i> Horas acumuladas por Ticket (múltiples actividades en esta semana):
+                </div>
+                <div style="display:flex; flex-wrap:wrap; gap:8px;">
+                    ${repeatedTickets.map(t => `<span style="background:#ffffff; border:1px solid #93c5fd; color:#0369a1; padding:4px 10px; border-radius:999px; font-size:0.8rem; font-weight:700;">${escapeAdminHtml(t.ticket)}: ${t.hours.toFixed(1)} hrs (${t.rows} filas)</span>`).join('')}
+                </div>
+            </div>
+        `;
+    }
     if (ts.entries && Array.isArray(ts.entries) && ts.entries.length > 0) {
         ts.entries.forEach((entry) => {
+            const tKey = String(entry.ticket || '').trim().toUpperCase();
+            const tInfo = tKey ? ticketSummaryMap[tKey] : null;
             const ticketDisplay = entry.ticket 
-                ? `<span style="background:#e0f2fe; color:#0369a1; padding:3px 8px; border-radius:4px; font-weight:700; font-family:monospace;">${escapeAdminHtml(entry.ticket)}</span>` 
+                ? `<span style="background:#e0f2fe; color:#0369a1; padding:3px 8px; border-radius:4px; font-weight:700; font-family:monospace;">${escapeAdminHtml(entry.ticket)}</span>${tInfo && tInfo.rows > 1 ? ` <span style="font-size:0.75rem; color:#0284c7; font-weight:700;">(Acum. semana: ${tInfo.hours.toFixed(1)}h)</span>` : ''}` 
                 : '<span style="color:#94a3b8; font-style:italic;">Sin ticket</span>';
             
             let daysHtml = '';
@@ -13128,14 +13283,10 @@ async function viewAdminTimesheetDetail(timesheetId) {
                         evidenceGalleryHtml = `
                             <div style="margin-top:8px;">
                                 <div style="font-size:0.78rem; font-weight:600; color:#475569; margin-bottom:4px;">
-                                    <i class="fa-solid fa-paperclip"></i> Evidencias / Capturas adjuntas (${evidences.length}):
+                                    <i class="fa-solid fa-paperclip"></i> Evidencias y Archivos adjuntos (${evidences.length}):
                                 </div>
                                 <div style="display:flex; flex-wrap:wrap; gap:10px;">
-                                    ${evidences.map((ev) => `
-                                        <div style="width:92px; height:92px; border-radius:8px; overflow:hidden; border:1px solid #cbd5e1; cursor:pointer; background:#0f172a; box-shadow:0 2px 6px rgba(0,0,0,0.12);" onclick="const img = this.querySelector('img'); if(img) window.previewEvidenceFull(img.src, img.alt)">
-                                            <img src="${ev.url}" alt="${escapeAdminHtml(ev.name || 'Evidencia')} - ${DAY_NAMES[dayIdx]}" style="width:100%; height:100%; object-fit:cover;" title="Clic para ampliar captura">
-                                        </div>
-                                    `).join('')}
+                                    ${evidences.map((ev) => renderAdminEvidenceCard(ev, { size: 92, labelSuffix: DAY_NAMES[dayIdx] })).join('')}
                                 </div>
                             </div>
                         `;
@@ -14191,6 +14342,9 @@ function renderConsultoresList() {
         }
 
         const expAction = `window.ExpedientesMatrix.openConsultorFullExpediente('${u.id || u.userId}', '${u.name}')`;
+        const twoFactorBadge = u.twoFactorEnabled
+            ? `<span style="margin-left:6px; background:#dcfce7; color:#15803d; padding:2px 6px; border-radius:4px; font-size:0.68rem; font-weight:700;" title="App Autenticadora (QR) vinculada"><i class="fa-solid fa-shield-halved"></i> 2FA</span>`
+            : '';
 
         return `
         <tr data-searchable="${(u.name || '').toLowerCase()} ${(u.email || '').toLowerCase()} ${(u.id || u.userId || '')} ${(u.role || '')}">
@@ -14199,6 +14353,7 @@ function renderConsultoresList() {
                 ${u.name || 'Sin nombre'}
                 ${roleBadge}
                 ${activationBadge}
+                ${twoFactorBadge}
                 ${opCompaniesInfo}
             </td>
             <td>${u.email || '—'}</td>
@@ -14209,6 +14364,11 @@ function renderConsultoresList() {
                     ${isPendingActivation ? `
                         <button class="crud-action-btn" style="background:#e0f2fe; color:#0369a1;" title="Reenviar correo de activación" onclick="window.userModule.resendActivation('${u.id || u.userId}')">
                             <i class="fa-solid fa-paper-plane"></i>
+                        </button>
+                    ` : ''}
+                    ${u.twoFactorEnabled ? `
+                        <button class="crud-action-btn" style="background:#fef3c7; color:#b45309;" title="Restablecer 2FA (generar nuevo QR si cambió de celular)" onclick="resetUserTwoFactorConfirm('${u.id || u.userId}', '${escapeAdminHtml(u.name || '')}')">
+                            <i class="fa-solid fa-qrcode"></i>
                         </button>
                     ` : ''}
                     <button class="crud-action-btn" style="background:#f0fdf4; color:#166534;" title="Ver Expediente Digital" onclick="${expAction}">
@@ -14534,19 +14694,84 @@ function renderTarifarioGlobalList() {
     }).join('');
 }
 
+function resolveTarifaDisplayMeta(t) {
+    const rawType = String(t.assignmentType || t.tipo || 'support').toLowerCase();
+    const normType = (rawType === 'project' || rawType === 'proyecto')
+        ? 'project'
+        : (rawType === 'task' || rawType === 'tarea')
+            ? 'task'
+            : 'support';
+
+    // Buscar asignación original en caché si falta algún campo
+    const asgObj = normType === 'project'
+        ? (currentData?.projectAssignments?.[t.assignmentId] || window.PortalDB?.cache?.projectAssignments?.[t.assignmentId])
+        : normType === 'task'
+            ? (currentData?.taskAssignments?.[t.assignmentId] || window.PortalDB?.cache?.taskAssignments?.[t.assignmentId])
+            : (currentData?.assignments?.[t.assignmentId] || window.PortalDB?.cache?.assignments?.[t.assignmentId]);
+
+    const companyId = t.companyId || t.clienteId || asgObj?.companyId || null;
+    const supportId = t.supportId || asgObj?.supportId || asgObj?.linkedSupportId || null;
+    const projectId = t.projectId || asgObj?.projectId || null;
+    const moduleId = t.moduleId || asgObj?.moduleId || null;
+    const consultorId = t.consultorId || asgObj?.userId || asgObj?.consultorId || null;
+
+    const companiesCache = currentData?.companies || window.PortalDB?.cache?.companies || {};
+    const supportsCache = currentData?.supports || window.PortalDB?.cache?.supports || {};
+    const projectsCache = currentData?.projects || window.PortalDB?.cache?.projects || {};
+    const modulesCache = currentData?.modules || window.PortalDB?.cache?.modules || {};
+    const usersCache = currentData?.users || window.PortalDB?.cache?.users || {};
+
+    const cleanName = (val) => {
+        const s = String(val || '').trim();
+        if (!s || s === 'Desconocido' || s === 'Sin módulo' || s === 'Sin trabajo' || s === 'Sin cliente') return '';
+        return s;
+    };
+
+    const companyName = cleanName(t.companyName) || cleanName(t.empresaNombre) || cleanName(t.clienteNombre) || cleanName(companiesCache[companyId]?.name) || companyId || '—';
+    const supportName = cleanName(t.supportName) || cleanName(supportsCache[supportId]?.name) || (normType === 'support' ? cleanName(t.trabajoNombre) : '') || '';
+    const projectName = cleanName(t.projectName) || cleanName(projectsCache[projectId]?.name) || (normType === 'project' ? cleanName(t.trabajoNombre) : '') || '';
+    const moduleName = cleanName(t.moduleName) || cleanName(t.moduloNombre) || cleanName(modulesCache[moduleId]?.name) || moduleId || '—';
+    const consultorNombre = cleanName(t.consultorNombre) || cleanName(usersCache[consultorId]?.name) || consultorId || '—';
+    const workDesc = (t.descripcion || t.descripcionTarea || asgObj?.descripcion || '').trim();
+
+    const workLabel = normType === 'project'
+        ? (projectName || projectId || 'Proyecto')
+        : normType === 'task'
+            ? (supportName ? `Tarea (${supportName})` : (workDesc || 'Tarea'))
+            : (supportName || supportId || 'Soporte');
+
+    return {
+        normType,
+        companyId,
+        companyName,
+        supportId,
+        supportName,
+        projectId,
+        projectName,
+        moduleId,
+        moduleName,
+        consultorId,
+        consultorNombre,
+        workLabel,
+        workDesc
+    };
+}
+
 function findReferenceRateSuggestion(entry, allTarifas) {
+    const entryMeta = resolveTarifaDisplayMeta(entry);
     const rated = (allTarifas || []).filter(t =>
         t.tarifarioId !== entry.tarifarioId &&
         ((Number(t.costoCliente) || 0) > 0 || (Number(t.costoConsultor) || 0) > 0)
     );
+    const getCompId = (x) => x.companyId || x.clienteId || null;
     // 1. Misma empresa + consultor + módulo
-    let match = rated.find(t => t.companyId === entry.companyId && t.consultorId === entry.consultorId && t.moduleId === entry.moduleId);
+    let match = rated.find(t => getCompId(t) === entryMeta.companyId && t.consultorId === entryMeta.consultorId && t.moduleId === entryMeta.moduleId);
     // 2. Misma empresa + consultor
-    if (!match) match = rated.find(t => t.companyId === entry.companyId && t.consultorId === entry.consultorId);
+    if (!match) match = rated.find(t => getCompId(t) === entryMeta.companyId && t.consultorId === entryMeta.consultorId);
     // 3. Misma empresa + módulo
-    if (!match) match = rated.find(t => t.companyId === entry.companyId && t.moduleId === entry.moduleId);
+    if (!match) match = rated.find(t => getCompId(t) === entryMeta.companyId && t.moduleId === entryMeta.moduleId);
     // 4. Mismo consultor
-    if (!match) match = rated.find(t => t.consultorId === entry.consultorId);
+    if (!match) match = rated.find(t => t.consultorId === entryMeta.consultorId);
     return match ? { costoConsultor: Number(match.costoConsultor) || 0, costoCliente: Number(match.costoCliente) || 0 } : null;
 }
 
@@ -14574,18 +14799,13 @@ function renderPendingRatesQuickPanel(allTarifas = []) {
 
     const rowsHtml = pending.map(t => {
         const tid = t.tarifarioId || `tarifa_${t.assignmentId}`;
-        const tipo = t.tipo || t.assignmentType || 'support';
+        const meta = resolveTarifaDisplayMeta(t);
+        const tipo = meta.normType;
         const tipoBadge = tipo === 'project'
             ? '<span style="background:#dbeafe;color:#1d4ed8;padding:2px 7px;border-radius:4px;font-size:0.72rem;font-weight:700;"><i class="fa-solid fa-folder-open"></i> Proyecto</span>'
             : tipo === 'task'
                 ? '<span style="background:#f3e8ff;color:#7e22ce;padding:2px 7px;border-radius:4px;font-size:0.72rem;font-weight:700;"><i class="fa-solid fa-list-check"></i> Tarea</span>'
                 : '<span style="background:#e0f2fe;color:#0369a1;padding:2px 7px;border-radius:4px;font-size:0.72rem;font-weight:700;"><i class="fa-solid fa-headset"></i> Soporte</span>';
-        const workLabel = tipo === 'project'
-            ? (t.projectName || t.projectId || 'Proyecto')
-            : tipo === 'task'
-                ? (t.supportName ? `Tarea (${t.supportName})` : 'Tarea')
-                : (t.supportName || t.supportId || 'Soporte');
-        const workDesc = (t.descripcion || t.descripcionTarea || '').trim();
         const ref = findReferenceRateSuggestion(t, list);
         const refBtnHtml = ref
             ? `<button type="button" class="btn btn-sm btn-secondary" style="padding:4px 8px;font-size:0.74rem;" onclick="applyPendingRateSuggestion('${escapeAdminHtml(tid)}', ${ref.costoConsultor}, ${ref.costoCliente})" title="Usar última tarifa registrada como referencia editable ($${ref.costoConsultor} / $${ref.costoCliente})"><i class="fa-solid fa-wand-magic-sparkles"></i> Ref.</button>`
@@ -14594,12 +14814,12 @@ function renderPendingRatesQuickPanel(allTarifas = []) {
         return `
             <tr data-pending-tid="${escapeAdminHtml(tid)}">
                 <td>${tipoBadge}</td>
-                <td><strong>${escapeAdminHtml(t.consultorNombre || t.consultorId || '—')}</strong></td>
-                <td>${escapeAdminHtml(t.companyName || t.companyId || '—')}</td>
+                <td><strong>${escapeAdminHtml(meta.consultorNombre)}</strong></td>
+                <td><strong>${escapeAdminHtml(meta.companyName)}</strong></td>
                 <td>
-                    <div style="font-weight:600;">${escapeAdminHtml(workLabel)}</div>
-                    <small style="color:#64748b; display:block;">${escapeAdminHtml(t.moduleName || t.moduleId || '—')}</small>
-                    ${workDesc ? `<div style="margin-top:4px; font-size:0.77rem; color:#334155; background:#fefce8; border:1px solid #fde68a; border-radius:6px; padding:4px 7px; max-width:280px;"><strong>Trabajo:</strong> ${escapeAdminHtml(workDesc)}</div>` : ''}
+                    <div style="font-weight:600;">${escapeAdminHtml(meta.workLabel)}</div>
+                    <small style="color:#64748b; display:block;">${escapeAdminHtml(meta.moduleName)}</small>
+                    ${meta.workDesc ? `<div style="margin-top:4px; font-size:0.77rem; color:#334155; background:#fefce8; border:1px solid #fde68a; border-radius:6px; padding:4px 7px; max-width:280px;"><strong>Trabajo:</strong> ${escapeAdminHtml(meta.workDesc)}</div>` : ''}
                 </td>
                 <td>
                     <input type="number" class="pending-rate-input" id="pr_cons_${escapeAdminHtml(tid)}" min="0" step="0.01" placeholder="0.00" value="${Number(t.costoConsultor) > 0 ? Number(t.costoConsultor) : ''}" oninput="updatePendingRateMarginPreview('${escapeAdminHtml(tid)}')">
@@ -15301,7 +15521,8 @@ const HUB_CONFIGS = {
             'soportes',
             'modulos',
             'tarifario',
-            'machotes'
+            'machotes',
+            'tickets-abiertos'
         ],
         tabs: [
             { id: 'consultores', label: 'Consultores', icon: 'fa-solid fa-users' },
@@ -15310,7 +15531,8 @@ const HUB_CONFIGS = {
             { id: 'soportes', label: 'Soportes', icon: 'fa-solid fa-headset' },
             { id: 'modulos', label: 'Módulos', icon: 'fa-solid fa-puzzle-piece' },
             { id: 'tarifario', label: 'Tarifario', icon: 'fa-solid fa-dollar-sign' },
-            { id: 'machotes', label: 'Machotes y Plantillas', icon: 'fa-solid fa-file-contract' }
+            { id: 'machotes', label: 'Machotes y Plantillas', icon: 'fa-solid fa-file-contract' },
+            { id: 'tickets-abiertos', label: 'Tickets Abiertos', icon: 'fa-solid fa-ticket' }
         ]
     }
 };
@@ -15560,7 +15782,7 @@ async function renderMachotesSection() {
         });
         const json = await res.json();
 
-        if (res.status === 401 || res.status === 403 || (json && json.message && json.message.toLowerCase().includes('token'))) {
+        if (res.status === 401 || (res.status === 403 && json && json.message && json.message.toLowerCase().includes('token'))) {
             if (window.AuthSys) {
                 window.AuthSys.handleSessionExpired('Tu sesión ha expirado por seguridad. Redirigiendo...');
                 return;
@@ -16335,6 +16557,668 @@ window.renderMachotesSection = renderMachotesSection;
 window.downloadMachoteFile = downloadMachoteFile;
 window.triggerMachoteUpload = triggerMachoteUpload;
 window.handleMachoteFileSelected = handleMachoteFileSelected;
+
+// ==========================================
+// GESTOR DE TICKETS PENDIENTES (IMPORTACIÓN EXCEL Y ACUMULADO DE HORAS)
+// ==========================================
+
+let adminPendingTicketsCache = [];
+
+async function openAdminPendingTicketsModal() {
+    let modal = document.getElementById('adminPendingTicketsModal');
+    if (modal) modal.remove();
+
+    const isDark = document.body.classList.contains('dark-mode') || document.documentElement.getAttribute('data-theme') === 'dark';
+    const bgCard = isDark ? '#111827' : '#ffffff';
+    const textCol = isDark ? '#f8fafc' : '#0f172a';
+    const subBg = isDark ? '#1e293b' : '#f8fafc';
+    const borderCol = isDark ? '#334155' : '#e2e8f0';
+
+    const companies = Object.values(window.PortalDB?.cache?.companies || {});
+    const companyOptions = companies
+        .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')))
+        .map(c => `<option value="${escapeAdminHtml(c.companyId)}">${escapeAdminHtml(c.name)}</option>`)
+        .join('');
+
+    modal = document.createElement('div');
+    modal.id = 'adminPendingTicketsModal';
+    modal.className = 'modal';
+    modal.style.cssText = 'display:flex; position:fixed; inset:0; background:rgba(15,23,42,0.72); backdrop-filter:blur(4px); z-index:99995; justify-content:center; align-items:center; padding:18px; box-sizing:border-box;';
+    modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
+
+    modal.innerHTML = `
+        <div style="background:${bgCard}; color:${textCol}; border-radius:16px; width:100%; max-width:980px; max-height:90vh; display:flex; flex-direction:column; overflow:hidden; border:1px solid ${borderCol}; box-shadow:0 25px 60px rgba(0,0,0,0.35);" onclick="event.stopPropagation()">
+            <div style="background:#0f172a; color:#ffffff; padding:18px 22px; display:flex; justify-content:space-between; align-items:center; gap:12px;">
+                <div>
+                    <h3 style="margin:0; font-size:1.12rem; color:#ffffff; display:flex; align-items:center; gap:8px;">
+                        <i class="fa-solid fa-ticket" style="color:#38bdf8;"></i> Catálogo de Tickets Pendientes
+                    </h3>
+                    <p style="margin:4px 0 0; font-size:0.82rem; color:#cbd5e1;">
+                        Importa tickets desde Excel (.xlsx / .csv) para que los consultores los seleccionen en su hoja de tiempo y se acumulen las horas por ticket.
+                    </p>
+                </div>
+                <button type="button" onclick="document.getElementById('adminPendingTicketsModal')?.remove()" style="background:rgba(255,255,255,0.12); border:none; color:#ffffff; width:34px; height:34px; border-radius:8px; font-size:1.35rem; cursor:pointer;">&times;</button>
+            </div>
+
+            <div style="padding:16px 22px; background:${subBg}; border-bottom:1px solid ${borderCol}; display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between;">
+                <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+                    <input type="file" id="adminTicketsExcelInput" accept=".xlsx,.csv" style="display:none;" onchange="handleAdminTicketsExcelUpload(this)">
+                    <button type="button" class="btn btn-primary" style="background:#0f766e; border-color:#0f766e; font-size:0.84rem; padding:8px 14px;" onclick="document.getElementById('adminTicketsExcelInput')?.click()">
+                        <i class="fa-solid fa-file-import"></i> Importar Excel (.xlsx / .csv)
+                    </button>
+                    <button type="button" class="btn btn-secondary" style="font-size:0.84rem; padding:8px 14px;" onclick="downloadAdminTicketsTemplate()">
+                        <i class="fa-solid fa-download"></i> Descargar Plantilla Excel
+                    </button>
+                    <button type="button" class="btn btn-secondary" style="font-size:0.84rem; padding:8px 14px;" onclick="toggleAdminNewTicketForm()">
+                        <i class="fa-solid fa-plus"></i> Nuevo Ticket Manual
+                    </button>
+                </div>
+                <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                    <input type="text" id="adminTicketsSearch" placeholder="Buscar ticket, empresa..." oninput="renderAdminPendingTicketsTable()" style="padding:7px 11px; border:1px solid ${borderCol}; border-radius:8px; font-size:0.84rem; min-width:190px; background:${bgCard}; color:${textCol};">
+                    <select id="adminTicketsStatusFilter" onchange="loadAdminPendingTickets()" style="padding:7px 10px; border:1px solid ${borderCol}; border-radius:8px; font-size:0.84rem; background:${bgCard}; color:${textCol};">
+                        <option value="active">Activos (Pendiente / En Proceso)</option>
+                        <option value="all">Todos</option>
+                        <option value="Pendiente">Solo Pendientes</option>
+                        <option value="En Proceso">Solo En Proceso</option>
+                        <option value="Cerrado">Solo Cerrados</option>
+                    </select>
+                </div>
+            </div>
+
+            <div id="adminNewTicketFormWrap" style="display:none; padding:14px 22px; background:${isDark ? '#0f172a' : '#f0f9ff'}; border-bottom:1px solid ${borderCol};">
+                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px; align-items:end;">
+                    <div>
+                        <label style="font-size:0.76rem; font-weight:700; display:block; margin-bottom:4px;">Nº Ticket *</label>
+                        <input type="text" id="newTicketCodeInput" placeholder="Ej. INC-2026-005" style="width:100%; padding:7px 10px; border:1px solid ${borderCol}; border-radius:6px; font-size:0.84rem; background:${bgCard}; color:${textCol};">
+                    </div>
+                    <div>
+                        <label style="font-size:0.76rem; font-weight:700; display:block; margin-bottom:4px;">Descripción / Asunto</label>
+                        <input type="text" id="newTicketTitleInput" placeholder="Descripción breve..." style="width:100%; padding:7px 10px; border:1px solid ${borderCol}; border-radius:6px; font-size:0.84rem; background:${bgCard}; color:${textCol};">
+                    </div>
+                    <div>
+                        <label style="font-size:0.76rem; font-weight:700; display:block; margin-bottom:4px;">Empresa (opcional)</label>
+                        <select id="newTicketCompanySelect" style="width:100%; padding:7px 10px; border:1px solid ${borderCol}; border-radius:6px; font-size:0.84rem; background:${bgCard}; color:${textCol};">
+                            <option value="">General / Todas</option>
+                            ${companyOptions}
+                        </select>
+                    </div>
+                    <div>
+                        <label style="font-size:0.76rem; font-weight:700; display:block; margin-bottom:4px;">Soporte / Proyecto</label>
+                        <input type="text" id="newTicketServiceInput" placeholder="Ej. Soporte DOAL" style="width:100%; padding:7px 10px; border:1px solid ${borderCol}; border-radius:6px; font-size:0.84rem; background:${bgCard}; color:${textCol};">
+                    </div>
+                    <div style="display:flex; gap:6px;">
+                        <button type="button" class="btn btn-primary" style="font-size:0.82rem; padding:7px 14px;" onclick="submitAdminNewTicket()">
+                            <i class="fa-solid fa-check"></i> Guardar
+                        </button>
+                        <button type="button" class="btn btn-secondary" style="font-size:0.82rem; padding:7px 10px;" onclick="toggleAdminNewTicketForm(false)">
+                            Cancelar
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div style="padding:16px 22px; overflow-y:auto; flex:1;">
+                <div id="adminTicketsImportStatus" style="display:none; margin-bottom:12px; padding:10px 14px; border-radius:8px; font-size:0.84rem;"></div>
+                <div style="overflow-x:auto;">
+                    <table class="crud-table" style="width:100%; border-collapse:collapse;">
+                        <thead>
+                            <tr>
+                                <th>Ticket</th>
+                                <th>Descripción</th>
+                                <th>Empresa / Servicio</th>
+                                <th>Horas Acum.</th>
+                                <th>Estado</th>
+                                <th style="text-align:center;">Acciones</th>
+                            </tr>
+                        </thead>
+                        <tbody id="adminPendingTicketsBody">
+                            <tr><td colspan="6" style="text-align:center; padding:26px; color:#64748b;"><i class="fa-solid fa-spinner fa-spin"></i> Cargando tickets...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    `;
+
+    document.body.appendChild(modal);
+    await loadAdminPendingTickets();
+}
+
+function toggleAdminNewTicketForm(forceState = null) {
+    const wrap = document.getElementById('adminNewTicketFormWrap');
+    if (!wrap) return;
+    const show = forceState !== null ? Boolean(forceState) : (wrap.style.display === 'none');
+    wrap.style.display = show ? 'block' : 'none';
+    if (show) {
+        const input = document.getElementById('newTicketCodeInput');
+        if (input) input.focus();
+    }
+}
+
+function downloadAdminTicketsTemplate() {
+    const url = window.PortalDB?.getPendingTicketsTemplateUrl?.();
+    if (!url) return;
+    window.open(url, '_blank');
+}
+
+async function loadAdminPendingTickets() {
+    const tbody = document.getElementById('adminPendingTicketsBody');
+    const statusFilter = document.getElementById('adminTicketsStatusFilter')?.value || 'active';
+    if (tbody) {
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:24px; color:#64748b;"><i class="fa-solid fa-spinner fa-spin"></i> Cargando tickets...</td></tr>';
+    }
+    const res = await window.PortalDB.getPendingTickets({ status: statusFilter });
+    if (res && res.success) {
+        adminPendingTicketsCache = Array.isArray(res.data) ? res.data : [];
+        renderAdminPendingTicketsTable();
+    } else if (tbody) {
+        tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:24px; color:#ef4444;">Error cargando tickets: ${escapeAdminHtml(res?.message || 'Error')}</td></tr>`;
+    }
+}
+
+function renderAdminPendingTicketsTable() {
+    const tbody = document.getElementById('adminPendingTicketsBody');
+    if (!tbody) return;
+    const q = String(document.getElementById('adminTicketsSearch')?.value || '').trim().toLowerCase();
+
+    const filtered = adminPendingTicketsCache.filter(t => {
+        if (!q) return true;
+        return (
+            String(t.ticketCode || '').toLowerCase().includes(q) ||
+            String(t.title || '').toLowerCase().includes(q) ||
+            String(t.companyName || '').toLowerCase().includes(q) ||
+            String(t.serviceName || '').toLowerCase().includes(q) ||
+            String(t.assignedUserName || '').toLowerCase().includes(q)
+        );
+    });
+
+    if (filtered.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:28px; color:#94a3b8;">No hay tickets registrados con este filtro. Importa un Excel o crea un ticket manualmente.</td></tr>';
+        return;
+    }
+
+    tbody.innerHTML = filtered.map(t => {
+        const hrs = Number(t.accumulatedHours || 0);
+        const acts = Number(t.activitiesCount || 0);
+        const hrsBadge = hrs > 0
+            ? `<span style="background:#dbeafe; color:#1d4ed8; font-weight:700; padding:3px 8px; border-radius:999px; font-size:0.8rem;" title="${acts} registro(s) de actividad">${hrs.toFixed(1)} hrs (${acts})</span>`
+            : `<span style="color:#94a3b8; font-size:0.82rem;">0.0 hrs</span>`;
+
+        return `
+            <tr>
+                <td>
+                    <code style="background:#e0f2fe; color:#0369a1; padding:3px 8px; border-radius:6px; font-weight:700; font-size:0.84rem;">${escapeAdminHtml(t.ticketCode)}</code>
+                </td>
+                <td style="max-width:260px; font-size:0.85rem;">${escapeAdminHtml(t.title || '—')}</td>
+                <td style="font-size:0.82rem;">
+                    <div style="font-weight:600;">${escapeAdminHtml(t.companyName || 'General')}</div>
+                    ${t.serviceName ? `<div style="color:#64748b; font-size:0.78rem;">${escapeAdminHtml(t.serviceName)}</div>` : ''}
+                </td>
+                <td>${hrsBadge}</td>
+                <td>
+                    <select onchange="updateAdminPendingTicketStatus('${escapeAdminHtml(t.ticketId)}', this.value)" style="padding:4px 8px; border-radius:6px; border:1px solid #cbd5e1; font-size:0.8rem; font-weight:600;">
+                        <option value="Pendiente" ${t.status === 'Pendiente' ? 'selected' : ''}>Pendiente</option>
+                        <option value="En Proceso" ${t.status === 'En Proceso' ? 'selected' : ''}>En Proceso</option>
+                        <option value="Cerrado" ${t.status === 'Cerrado' ? 'selected' : ''}>Cerrado</option>
+                    </select>
+                </td>
+                <td style="text-align:center;">
+                    <button type="button" onclick="deleteAdminPendingTicket('${escapeAdminHtml(t.ticketId)}', '${escapeAdminHtml(t.ticketCode)}')" style="background:none; border:none; color:#ef4444; cursor:pointer; padding:4px 8px; font-size:0.95rem;" title="Eliminar ticket">
+                        <i class="fa-solid fa-trash-can"></i>
+                    </button>
+                </td>
+            </tr>
+        `;
+    }).join('');
+}
+
+async function handleAdminTicketsExcelUpload(input, targetContext = 'modal') {
+    const file = input?.files?.[0];
+    if (!file) return;
+    const statusBox = document.getElementById(targetContext === 'page' ? 'pageTicketsImportStatus' : 'adminTicketsImportStatus');
+    if (statusBox) {
+        statusBox.style.display = 'block';
+        statusBox.style.background = '#eff6ff';
+        statusBox.style.color = '#1e40af';
+        statusBox.style.border = '1px solid #bfdbfe';
+        statusBox.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Procesando <strong>${escapeAdminHtml(file.name)}</strong>...`;
+    }
+
+    try {
+        const base64 = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = (e) => resolve(e.target.result);
+            reader.onerror = () => reject(new Error('No se pudo leer el archivo seleccionado'));
+            reader.readAsDataURL(file);
+        });
+
+        const importDefaults = {};
+        if (targetContext === 'page') {
+            const defComp = document.getElementById('pageImportTicketCompany')?.value || '';
+            const defSvc = document.getElementById('pageImportTicketServiceSelect')?.value || '';
+            if (defComp) importDefaults.defaultCompanyId = defComp;
+            if (defSvc.startsWith('sup:')) importDefaults.defaultSupportId = defSvc.slice(4);
+            else if (defSvc.startsWith('prj:')) importDefaults.defaultProjectId = defSvc.slice(4);
+        }
+
+        const res = await window.PortalDB.importPendingTicketsExcel(base64, file.name, importDefaults);
+        if (res && res.success) {
+            if (statusBox) {
+                statusBox.style.background = '#f0fdf4';
+                statusBox.style.color = '#166534';
+                statusBox.style.border = '1px solid #bbf7d0';
+                statusBox.innerHTML = `<i class="fa-solid fa-circle-check"></i> ${escapeAdminHtml(res.message)}`;
+            }
+            if (window.NotificationUtils) window.NotificationUtils.success(res.message);
+            if (targetContext === 'page') {
+                await loadPagePendingTickets();
+            } else {
+                await loadAdminPendingTickets();
+            }
+        } else {
+            const errMsg = res?.message || 'Error al importar el archivo Excel';
+            if (statusBox) {
+                statusBox.style.background = '#fef2f2';
+                statusBox.style.color = '#991b1b';
+                statusBox.style.border = '1px solid #fecaca';
+                statusBox.innerHTML = `<i class="fa-solid fa-circle-exclamation"></i> ${escapeAdminHtml(errMsg)}`;
+            }
+            if (window.NotificationUtils) window.NotificationUtils.error(errMsg);
+        }
+    } catch (err) {
+        if (statusBox) {
+            statusBox.style.background = '#fef2f2';
+            statusBox.style.color = '#991b1b';
+            statusBox.style.border = '1px solid #fecaca';
+            statusBox.innerHTML = `<i class="fa-solid fa-circle-exclamation"></i> ${escapeAdminHtml(err.message || 'Error leyendo archivo')}`;
+        }
+    } finally {
+        if (input) input.value = '';
+    }
+}
+
+async function submitAdminNewTicket() {
+    const code = document.getElementById('newTicketCodeInput')?.value?.trim();
+    const title = document.getElementById('newTicketTitleInput')?.value?.trim() || '';
+    const compSelect = document.getElementById('newTicketCompanySelect');
+    const companyId = compSelect?.value || null;
+    const companyName = companyId ? (compSelect.options[compSelect.selectedIndex]?.text || '') : '';
+    const serviceName = document.getElementById('newTicketServiceInput')?.value?.trim() || '';
+
+    if (!code) {
+        if (window.NotificationUtils) window.NotificationUtils.warning('Ingresa el número o folio del ticket.');
+        return;
+    }
+
+    const res = await window.PortalDB.createPendingTicket({
+        ticketCode: code,
+        title,
+        companyId,
+        companyName,
+        serviceName,
+        status: 'Pendiente'
+    });
+
+    if (res && res.success) {
+        if (window.NotificationUtils) window.NotificationUtils.success(`Ticket ${code} agregado al catálogo`);
+        document.getElementById('newTicketCodeInput').value = '';
+        document.getElementById('newTicketTitleInput').value = '';
+        document.getElementById('newTicketServiceInput').value = '';
+        toggleAdminNewTicketForm(false);
+        await loadAdminPendingTickets();
+    } else {
+        if (window.NotificationUtils) window.NotificationUtils.error(res?.message || 'No se pudo crear el ticket');
+    }
+}
+
+async function updateAdminPendingTicketStatus(ticketId, newStatus) {
+    const res = await window.PortalDB.updatePendingTicket(ticketId, { status: newStatus });
+    if (res && res.success) {
+        if (window.NotificationUtils) window.NotificationUtils.success(`Estado actualizado a ${newStatus}`, 2000);
+        await loadAdminPendingTickets();
+    } else {
+        if (window.NotificationUtils) window.NotificationUtils.error(res?.message || 'Error actualizando ticket');
+    }
+}
+
+async function deleteAdminPendingTicket(ticketId, ticketCode) {
+    if (!confirm(`¿Eliminar el ticket "${ticketCode}" del catálogo de pendientes?`)) return;
+    const res = await window.PortalDB.deletePendingTicket(ticketId);
+    if (res && res.success) {
+        if (window.NotificationUtils) window.NotificationUtils.info('Ticket eliminado');
+        await loadAdminPendingTickets();
+    } else {
+        if (window.NotificationUtils) window.NotificationUtils.error(res?.message || 'Error eliminando ticket');
+    }
+}
+
+window.openAdminPendingTicketsModal = openAdminPendingTicketsModal;
+window.toggleAdminNewTicketForm = toggleAdminNewTicketForm;
+window.downloadAdminTicketsTemplate = downloadAdminTicketsTemplate;
+window.loadAdminPendingTickets = loadAdminPendingTickets;
+window.renderAdminPendingTicketsTable = renderAdminPendingTicketsTable;
+window.handleAdminTicketsExcelUpload = handleAdminTicketsExcelUpload;
+window.submitAdminNewTicket = submitAdminNewTicket;
+window.updateAdminPendingTicketStatus = updateAdminPendingTicketStatus;
+window.deleteAdminPendingTicket = deleteAdminPendingTicket;
+
+// --- Sección completa de página: Catálogos > Tickets Abiertos ---
+async function renderTicketsAbiertosSection() {
+    populatePageTicketDropdowns();
+    await loadPagePendingTickets();
+}
+
+function populatePageTicketDropdowns() {
+    const compSelect = document.getElementById('pageNewTicketCompany');
+    const importCompSelect = document.getElementById('pageImportTicketCompany');
+    const consSelect = document.getElementById('pageNewTicketConsultor');
+
+    const isPM = typeof isOperationalAdminUser === 'function' && isOperationalAdminUser();
+    const pmAllowedCompanies = isPM && typeof getOperationalAdminCompanyIds === 'function'
+        ? getOperationalAdminCompanyIds()
+        : null;
+    const activePMCompany = isPM && typeof getPMActiveCompanyFilter === 'function'
+        ? getPMActiveCompanyFilter()
+        : '';
+
+    const companies = Object.values(currentData?.companies || window.PortalDB?.cache?.companies || {})
+        .filter(c => !pmAllowedCompanies || pmAllowedCompanies.includes(c.companyId))
+        .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+
+    const defaultSelectComp = activePMCompany || (isPM && companies.length === 1 ? companies[0].companyId : '');
+
+    if (compSelect) {
+        const prevVal = compSelect.value || defaultSelectComp;
+        compSelect.innerHTML = '<option value="">General / Todas las empresas</option>' +
+            companies.map(c => `<option value="${escapeAdminHtml(c.companyId)}">${escapeAdminHtml(c.name)}</option>`).join('');
+        if (prevVal && companies.some(c => c.companyId === prevVal)) compSelect.value = prevVal;
+    }
+    if (importCompSelect) {
+        const prevVal = importCompSelect.value || defaultSelectComp;
+        importCompSelect.innerHTML = '<option value="">General / Detectar del archivo</option>' +
+            companies.map(c => `<option value="${escapeAdminHtml(c.companyId)}">${escapeAdminHtml(c.name)}</option>`).join('');
+        if (prevVal && companies.some(c => c.companyId === prevVal)) importCompSelect.value = prevVal;
+    }
+
+    const users = Object.values(currentData?.users || window.PortalDB?.cache?.users || {})
+        .filter(u => u && u.role === 'consultor' && u.isActive !== false)
+        .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+    if (consSelect) {
+        const prevVal = consSelect.value;
+        consSelect.innerHTML = '<option value="">Cualquier consultor</option>' +
+            users.map(u => `<option value="${escapeAdminHtml(u.userId)}">${escapeAdminHtml(u.name)}</option>`).join('');
+        if (prevVal) consSelect.value = prevVal;
+    }
+
+    updatePageTicketServicesByCompany();
+    updatePageImportServicesByCompany();
+}
+
+function updatePageImportServicesByCompany() {
+    const companyId = document.getElementById('pageImportTicketCompany')?.value || '';
+    const svcSelect = document.getElementById('pageImportTicketServiceSelect');
+    if (!svcSelect) return;
+
+    const supports = Object.values(currentData?.supports || window.PortalDB?.cache?.supports || {})
+        .filter(s => !companyId || s.companyId === companyId);
+    const projects = Object.values(currentData?.projects || window.PortalDB?.cache?.projects || {})
+        .filter(p => !companyId || p.companyId === companyId);
+
+    let opts = '<option value="">Detectar del archivo / General</option>';
+    if (supports.length > 0) {
+        opts += '<optgroup label="Soportes">' +
+            supports.map(s => `<option value="sup:${escapeAdminHtml(s.supportId)}">${escapeAdminHtml(s.name)}</option>`).join('') +
+            '</optgroup>';
+    }
+    if (projects.length > 0) {
+        opts += '<optgroup label="Proyectos">' +
+            projects.map(p => `<option value="prj:${escapeAdminHtml(p.projectId)}">${escapeAdminHtml(p.name)}</option>`).join('') +
+            '</optgroup>';
+    }
+    svcSelect.innerHTML = opts;
+}
+
+function togglePageExcelImportForm(forceState = null) {
+    const wrap = document.getElementById('pageExcelImportFormWrap');
+    const manualWrap = document.getElementById('pageNewTicketFormWrap');
+    if (!wrap) return;
+    const show = forceState !== null ? Boolean(forceState) : (wrap.style.display === 'none');
+    wrap.style.display = show ? 'block' : 'none';
+    if (show) {
+        if (manualWrap) manualWrap.style.display = 'none';
+        populatePageTicketDropdowns();
+    }
+}
+
+function updatePageTicketServicesByCompany() {
+    const companyId = document.getElementById('pageNewTicketCompany')?.value || '';
+    const svcSelect = document.getElementById('pageNewTicketServiceSelect');
+    if (!svcSelect) return;
+
+    const supports = Object.values(currentData?.supports || window.PortalDB?.cache?.supports || {})
+        .filter(s => !companyId || s.companyId === companyId);
+    const projects = Object.values(currentData?.projects || window.PortalDB?.cache?.projects || {})
+        .filter(p => !companyId || p.companyId === companyId);
+
+    let opts = '<option value="">General / Sin especificar</option>';
+    if (supports.length > 0) {
+        opts += '<optgroup label="Soportes">' +
+            supports.map(s => `<option value="sup:${escapeAdminHtml(s.supportId)}">${escapeAdminHtml(s.name)}</option>`).join('') +
+            '</optgroup>';
+    }
+    if (projects.length > 0) {
+        opts += '<optgroup label="Proyectos">' +
+            projects.map(p => `<option value="prj:${escapeAdminHtml(p.projectId)}">${escapeAdminHtml(p.name)}</option>`).join('') +
+            '</optgroup>';
+    }
+    svcSelect.innerHTML = opts;
+}
+
+function togglePageNewTicketForm(forceState = null) {
+    const wrap = document.getElementById('pageNewTicketFormWrap');
+    if (!wrap) return;
+    const show = forceState !== null ? Boolean(forceState) : (wrap.style.display === 'none');
+    wrap.style.display = show ? 'block' : 'none';
+    if (show) {
+        populatePageTicketDropdowns();
+        const codeInput = document.getElementById('pageNewTicketCode');
+        if (codeInput) codeInput.focus();
+    }
+}
+
+async function submitPageNewTicket() {
+    const code = document.getElementById('pageNewTicketCode')?.value?.trim();
+    const title = document.getElementById('pageNewTicketTitle')?.value?.trim() || '';
+    const compSelect = document.getElementById('pageNewTicketCompany');
+    const companyId = compSelect?.value || null;
+    const companyName = companyId ? (compSelect.options[compSelect.selectedIndex]?.text || '') : '';
+
+    const svcSelect = document.getElementById('pageNewTicketServiceSelect');
+    const svcVal = svcSelect?.value || '';
+    let supportId = null;
+    let projectId = null;
+    let serviceName = '';
+    if (svcVal.startsWith('sup:')) {
+        supportId = svcVal.slice(4);
+        serviceName = svcSelect.options[svcSelect.selectedIndex]?.text || '';
+    } else if (svcVal.startsWith('prj:')) {
+        projectId = svcVal.slice(4);
+        serviceName = svcSelect.options[svcSelect.selectedIndex]?.text || '';
+    }
+
+    const consSelect = document.getElementById('pageNewTicketConsultor');
+    const assignedUserId = consSelect?.value || null;
+    const assignedUserName = assignedUserId ? (consSelect.options[consSelect.selectedIndex]?.text || '') : '';
+    const priority = document.getElementById('pageNewTicketPriority')?.value || 'Media';
+
+    if (!code) {
+        if (window.NotificationUtils) window.NotificationUtils.warning('Ingresa el número o folio del ticket.');
+        return;
+    }
+
+    const res = await window.PortalDB.createPendingTicket({
+        ticketCode: code,
+        title,
+        companyId,
+        companyName,
+        supportId,
+        projectId,
+        serviceName,
+        assignedUserId,
+        assignedUserName,
+        priority,
+        status: 'Pendiente'
+    });
+
+    if (res && res.success) {
+        if (window.NotificationUtils) window.NotificationUtils.success(`Ticket ${code} creado correctamente`);
+        document.getElementById('pageNewTicketCode').value = '';
+        document.getElementById('pageNewTicketTitle').value = '';
+        togglePageNewTicketForm(false);
+        await loadPagePendingTickets();
+    } else {
+        if (window.NotificationUtils) window.NotificationUtils.error(res?.message || 'No se pudo crear el ticket');
+    }
+}
+
+async function loadPagePendingTickets() {
+    const tbody = document.getElementById('pagePendingTicketsBody');
+    const statusFilter = document.getElementById('pageTicketsStatusFilter')?.value || 'active';
+    if (tbody) {
+        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:26px; color:#64748b;"><i class="fa-solid fa-spinner fa-spin"></i> Cargando tickets abiertos...</td></tr>';
+    }
+    const res = await window.PortalDB.getPendingTickets({ status: statusFilter });
+    if (res && res.success) {
+        adminPendingTicketsCache = Array.isArray(res.data) ? res.data : [];
+        renderPagePendingTicketsTable();
+    } else if (tbody) {
+        tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:26px; color:#ef4444;">Error cargando tickets: ${escapeAdminHtml(res?.message || 'Error')}</td></tr>`;
+    }
+}
+
+function renderPagePendingTicketsTable() {
+    const tbody = document.getElementById('pagePendingTicketsBody');
+    const countBadge = document.getElementById('pageTicketsCountBadge');
+    if (!tbody) return;
+    const q = String(document.getElementById('pageTicketsSearch')?.value || '').trim().toLowerCase();
+
+    const filtered = adminPendingTicketsCache.filter(t => {
+        if (!q) return true;
+        return (
+            String(t.ticketCode || '').toLowerCase().includes(q) ||
+            String(t.title || '').toLowerCase().includes(q) ||
+            String(t.companyName || '').toLowerCase().includes(q) ||
+            String(t.serviceName || '').toLowerCase().includes(q) ||
+            String(t.assignedUserName || '').toLowerCase().includes(q)
+        );
+    });
+
+    if (countBadge) {
+        countBadge.textContent = `${filtered.length} ticket${filtered.length === 1 ? '' : 's'}`;
+    }
+
+    if (filtered.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:32px; color:#94a3b8;">No hay tickets registrados. Haz clic en <strong>Cargar Excel</strong> o en <strong>Crear Ticket Manual</strong> para agregarlos.</td></tr>';
+        return;
+    }
+
+    tbody.innerHTML = filtered.map(t => {
+        const hrs = Number(t.accumulatedHours || 0);
+        const acts = Number(t.activitiesCount || 0);
+        const hrsBadge = hrs > 0
+            ? `<span style="background:#dbeafe; color:#1d4ed8; font-weight:700; padding:3px 9px; border-radius:999px; font-size:0.8rem;" title="${acts} registro(s) de actividad">${hrs.toFixed(1)} hrs (${acts})</span>`
+            : `<span style="color:#94a3b8; font-size:0.82rem;">0.0 hrs</span>`;
+
+        const prioColor = t.priority === 'Alta'
+            ? 'background:#fee2e2; color:#b91c1c;'
+            : t.priority === 'Baja'
+                ? 'background:#f1f5f9; color:#475569;'
+                : 'background:#fef3c7; color:#b45309;';
+
+        return `
+            <tr>
+                <td>
+                    <code style="background:#e0f2fe; color:#0369a1; padding:3px 8px; border-radius:6px; font-weight:700; font-size:0.84rem;">${escapeAdminHtml(t.ticketCode)}</code>
+                    ${t.isOverdue ? '<div style="margin-top:3px;"><span style="background:#fee2e2; color:#b91c1c; font-size:0.68rem; font-weight:700; padding:1px 6px; border-radius:999px;">Atrasado</span></div>' : ''}
+                </td>
+                <td style="max-width:280px; font-size:0.85rem;">
+                    <div>${escapeAdminHtml(t.title || '—')}</div>
+                    ${t.helpTopic ? `<div style="color:#0369a1; font-size:0.74rem; margin-top:2px;"><i class="fa-solid fa-tag"></i> ${escapeAdminHtml(t.helpTopic)}</div>` : ''}
+                </td>
+                <td style="font-size:0.83rem;">
+                    <div style="font-weight:600;">${escapeAdminHtml(t.companyName || 'General')}</div>
+                    ${t.serviceName ? `<div style="color:#64748b; font-size:0.78rem;">${escapeAdminHtml(t.serviceName)}</div>` : ''}
+                </td>
+                <td style="font-size:0.82rem; color:#475569;">${escapeAdminHtml(t.assignedUserName || 'Todos')}</td>
+                <td><span style="${prioColor} padding:2px 8px; border-radius:999px; font-size:0.76rem; font-weight:700;">${escapeAdminHtml(t.priority || 'Media')}</span></td>
+                <td>${hrsBadge}</td>
+                <td>
+                    <select onchange="updatePagePendingTicketStatus('${escapeAdminHtml(t.ticketId)}', this.value)" style="padding:4px 8px; border-radius:6px; border:1px solid #cbd5e1; font-size:0.8rem; font-weight:600;">
+                        <option value="Pendiente" ${t.status === 'Pendiente' ? 'selected' : ''}>Pendiente</option>
+                        <option value="En Proceso" ${t.status === 'En Proceso' ? 'selected' : ''}>En Proceso</option>
+                        <option value="Cerrado" ${t.status === 'Cerrado' ? 'selected' : ''}>Cerrado</option>
+                    </select>
+                </td>
+                <td style="text-align:center;">
+                    <button type="button" onclick="deletePagePendingTicket('${escapeAdminHtml(t.ticketId)}', '${escapeAdminHtml(t.ticketCode)}')" style="background:none; border:none; color:#ef4444; cursor:pointer; padding:4px 8px; font-size:0.95rem;" title="Eliminar ticket">
+                        <i class="fa-solid fa-trash-can"></i>
+                    </button>
+                </td>
+            </tr>
+        `;
+    }).join('');
+}
+
+async function updatePagePendingTicketStatus(ticketId, newStatus) {
+    const res = await window.PortalDB.updatePendingTicket(ticketId, { status: newStatus });
+    if (res && res.success) {
+        if (window.NotificationUtils) window.NotificationUtils.success(`Estado actualizado a ${newStatus}`, 2000);
+        await loadPagePendingTickets();
+    } else {
+        if (window.NotificationUtils) window.NotificationUtils.error(res?.message || 'Error actualizando ticket');
+    }
+}
+
+async function deletePagePendingTicket(ticketId, ticketCode) {
+    if (!confirm(`¿Eliminar el ticket "${ticketCode}" del catálogo de abiertos?`)) return;
+    const res = await window.PortalDB.deletePendingTicket(ticketId);
+    if (res && res.success) {
+        if (window.NotificationUtils) window.NotificationUtils.info('Ticket eliminado');
+        await loadPagePendingTickets();
+    } else {
+        if (window.NotificationUtils) window.NotificationUtils.error(res?.message || 'Error eliminando ticket');
+    }
+}
+
+window.renderTicketsAbiertosSection = renderTicketsAbiertosSection;
+window.togglePageExcelImportForm = togglePageExcelImportForm;
+window.updatePageImportServicesByCompany = updatePageImportServicesByCompany;
+window.togglePageNewTicketForm = togglePageNewTicketForm;
+window.updatePageTicketServicesByCompany = updatePageTicketServicesByCompany;
+window.submitPageNewTicket = submitPageNewTicket;
+window.loadPagePendingTickets = loadPagePendingTickets;
+window.renderPagePendingTicketsTable = renderPagePendingTicketsTable;
+window.updatePagePendingTicketStatus = updatePagePendingTicketStatus;
+window.deletePagePendingTicket = deletePagePendingTicket;
+
+async function resetUserTwoFactorConfirm(userId, userName = '') {
+    const label = userName ? `${userName} (${userId})` : userId;
+    if (!confirm(`¿Restablecer el código QR de verificación en 2 pasos (2FA) para ${label}?\n\nEn su próximo inicio de sesión en producción tendrá que escanear un nuevo código QR con su celular.`)) {
+        return;
+    }
+    const res = await window.PortalDB.resetUserTwoFactor(userId);
+    if (res && res.success) {
+        if (window.NotificationUtils) window.NotificationUtils.success(res.message || '2FA restablecido correctamente');
+        if (currentData?.users?.[userId]) {
+            currentData.users[userId].twoFactorEnabled = false;
+        }
+        renderConsultoresList();
+    } else {
+        if (window.NotificationUtils) window.NotificationUtils.error(res?.message || 'No se pudo restablecer el 2FA');
+    }
+}
+window.resetUserTwoFactorConfirm = resetUserTwoFactorConfirm;
+
 
 
 

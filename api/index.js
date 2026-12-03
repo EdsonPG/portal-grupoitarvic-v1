@@ -118,6 +118,8 @@ const authLimiter = rateLimit({
 });
 
 app.use('/api/auth/login', authLimiter);
+app.use('/api/auth/verify-2fa', authLimiter);
+app.use('/api/auth/resend-2fa', authLimiter);
 app.use('/api/auth/forgot-password', authLimiter);
 app.use('/api/auth/reset-password', authLimiter);
 app.use('/api', apiLimiter);
@@ -305,6 +307,7 @@ const videoRoutes = require('./routes/video');        // ✅ VIDEO/VOICE CALLS
 const expedientesRoutes = require('./routes/expedientes'); // ✅ EXPEDIENTES Y CSF
 const billingRoutes = require('./routes/billing'); // ✅ FACTURACIÓN Y CONCILIACIÓN
 const timesheetPermissionsRoutes = require('./routes/timesheetPermissions'); // ✅ PERMISOS SEMANALES (FIN DE SEMANA / PRÓRROGA)
+const ticketsRoutes = require('./routes/tickets'); // ✅ CATÁLOGO DE TICKETS PENDIENTES (IMPORTACIÓN EXCEL)
 const { sendSSEToUser, broadcastSSE: broadcastSSEChat } = chatRoutes;
 
 // Usar rutas
@@ -327,6 +330,7 @@ app.use('/api/calendar', authenticateToken, calendarRoutes); // ✅ CALENDARIO
 app.use('/api/video', authenticateToken, videoRoutes); // ✅ VIDEO/VOICE CALLS
 app.use('/api/billing', authenticateToken, billingRoutes); // ✅ FACTURACIÓN Y CONCILIACIÓN
 app.use('/api/timesheet-permissions', authenticateToken, timesheetPermissionsRoutes); // ✅ PERMISOS SEMANALES
+app.use('/api/tickets', authenticateToken, ticketsRoutes); // ✅ CATÁLOGO DE TICKETS PENDIENTES
 
 // Endpoint de consulta y autodetección de Códigos Postales de México
 app.get('/api/postal-codes/:cp', (req, res) => {

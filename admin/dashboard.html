@@ -700,6 +700,9 @@
                         <div class="section-header">
                             <h2 class="section-title"><i class="fa-solid fa-table-columns"></i> Timesheets Semanales</h2>
                             <div class="section-actions" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                                <button type="button" class="btn btn-secondary" style="padding:7px 12px; font-size:0.82rem; background:#0f766e; color:#ffffff; border-color:#0f766e;" onclick="showSection('tickets-abiertos')" title="Ir a Tickets Abiertos para importar desde Excel o crear tickets manualmente">
+                                    <i class="fa-solid fa-file-excel"></i> Tickets Abiertos
+                                </button>
                                 <button type="button" class="btn btn-secondary" style="padding:7px 12px; font-size:0.82rem;" onclick="openAdminPendingConsultorsModal()" title="Ver consultores que aún no envían su timesheet">
                                     <i class="fa-solid fa-user-clock"></i> Pendientes de Envío
                                 </button>
@@ -1084,6 +1087,158 @@
 
                         <!-- Input oculto para carga de archivos de reemplazo de machote -->
                         <input type="file" id="machoteFileInput" style="display: none;" onchange="handleMachoteFileSelected(event)">
+                    </div>
+
+                    <!-- SECCIÓN: TICKETS ABIERTOS / PENDIENTES (IMPORTACIÓN EXCEL Y ALTA MANUAL) -->
+                    <div id="tickets-abiertos-section" class="content-section">
+                        <div class="section-header">
+                            <h2 class="section-title"><i class="fa-solid fa-ticket"></i> Tickets Abiertos / Pendientes</h2>
+                        </div>
+
+                        <!-- Banner informativo + botones principales de carga Excel y alta manual (siempre visibles) -->
+                        <div style="background:#f0f9ff; border:1px solid #bae6fd; border-radius:12px; padding:16px 20px; margin-bottom:16px; display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap;">
+                            <div style="font-size:0.86rem; color:#0c4a6e; line-height:1.45; flex:1; min-width:260px;">
+                                <strong><i class="fa-solid fa-ticket"></i> Gestión de Tickets Abiertos</strong> —
+                                Sube tu archivo Excel con tickets abiertos o créalos manualmente. Aparecerán en el menú desplegable <strong>Ticket</strong> del consultor y acumularán automáticamente las horas registradas bajo el mismo ticket.
+                                <div style="font-size:0.78rem; color:#0369a1; margin-top:4px;">
+                                    Compatible directamente con exportaciones de mesa de ayuda / Excel (<code>Número de Ticket</code>, <code>Asunto</code>, <code>Temas de ayuda</code>, <code>Prioridad</code>, <code>Estado actual</code>, <code>Agente asignado</code>, <code>Atrasado</code>).
+                                </div>
+                            </div>
+                            <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+                                <button type="button" class="add-btn" style="background:#0f766e; border:none; color:#ffffff; padding:10px 16px; border-radius:8px; font-weight:600; font-size:0.86rem; cursor:pointer; display:inline-flex; align-items:center; gap:7px;" onclick="togglePageExcelImportForm()">
+                                    <i class="fa-solid fa-file-excel"></i> Cargar Excel (.xlsx / .csv)
+                                </button>
+                                <button type="button" style="background:#ffffff; border:1px solid #94a3b8; color:#0f172a; padding:10px 14px; border-radius:8px; font-weight:600; font-size:0.85rem; cursor:pointer; display:inline-flex; align-items:center; gap:7px;" onclick="downloadAdminTicketsTemplate()">
+                                    <i class="fa-solid fa-download"></i> Plantilla Excel
+                                </button>
+                                <button type="button" class="add-btn" style="padding:10px 16px; border-radius:8px; font-weight:600; font-size:0.86rem; cursor:pointer; display:inline-flex; align-items:center; gap:7px;" onclick="togglePageNewTicketForm()">
+                                    <i class="fa-solid fa-plus"></i> Crear Ticket Manual
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Panel de Importación Excel con selección de Empresa y Soporte destino -->
+                        <div id="pageExcelImportFormWrap" style="display:none; background:#ffffff; border:1px solid #0f766e; border-radius:12px; padding:18px; margin-bottom:16px; box-shadow:0 4px 14px rgba(15,23,42,0.06);">
+                            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                                <h3 style="margin:0; font-size:0.98rem; color:#0f766e;"><i class="fa-solid fa-file-import"></i> Importar Tickets desde Excel / CSV</h3>
+                                <button type="button" onclick="togglePageExcelImportForm(false)" style="background:none; border:none; font-size:1.3rem; color:#64748b; cursor:pointer;">&times;</button>
+                            </div>
+                            <p style="margin:0 0 12px; font-size:0.82rem; color:#475569;">
+                                Si tu archivo de exportación no incluye columna de <strong>Empresa</strong> o <strong>Soporte</strong>, selecciónalos aquí para asociar automáticamente todos los tickets importados.
+                            </p>
+                            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:12px; align-items:end;">
+                                <div>
+                                    <label style="font-size:0.78rem; font-weight:700; display:block; margin-bottom:4px; color:#334155;">Asociar a Empresa (opcional)</label>
+                                    <select id="pageImportTicketCompany" onchange="updatePageImportServicesByCompany()" style="width:100%; padding:8px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:0.86rem; box-sizing:border-box;">
+                                        <option value="">General / Detectar del archivo</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label style="font-size:0.78rem; font-weight:700; display:block; margin-bottom:4px; color:#334155;">Asociar a Soporte / Proyecto (opcional)</label>
+                                    <select id="pageImportTicketServiceSelect" style="width:100%; padding:8px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:0.86rem; box-sizing:border-box;">
+                                        <option value="">Detectar del archivo / General</option>
+                                    </select>
+                                </div>
+                                <div style="display:flex; gap:8px; align-items:center;">
+                                    <input type="file" id="pageTicketsExcelInput" accept=".xlsx,.csv" style="display:none;" onchange="handleAdminTicketsExcelUpload(this, 'page')">
+                                    <button type="button" class="add-btn" style="background:#0f766e; border:none; color:#ffffff; padding:9px 16px; border-radius:8px; font-weight:600; font-size:0.85rem; cursor:pointer; display:inline-flex; align-items:center; gap:7px;" onclick="document.getElementById('pageTicketsExcelInput')?.click()">
+                                        <i class="fa-solid fa-cloud-arrow-up"></i> Seleccionar Archivo Excel / CSV
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div id="pageTicketsImportStatus" style="display:none; margin-bottom:14px; padding:12px 16px; border-radius:10px; font-size:0.86rem;"></div>
+
+                        <!-- Formulario de creación manual de ticket -->
+                        <div id="pageNewTicketFormWrap" style="display:none; background:#ffffff; border:1px solid #cbd5e1; border-radius:12px; padding:18px; margin-bottom:18px; box-shadow:0 4px 14px rgba(15,23,42,0.06);">
+                            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                                <h3 style="margin:0; font-size:0.98rem; color:#0f172a;"><i class="fa-solid fa-plus-circle" style="color:#0284c7;"></i> Crear Ticket Abierto Manualmente</h3>
+                                <button type="button" onclick="togglePageNewTicketForm(false)" style="background:none; border:none; font-size:1.3rem; color:#64748b; cursor:pointer;">&times;</button>
+                            </div>
+                            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:12px; align-items:end;">
+                                <div>
+                                    <label style="font-size:0.78rem; font-weight:700; display:block; margin-bottom:4px; color:#334155;">Nº Ticket / Folio *</label>
+                                    <input type="text" id="pageNewTicketCode" placeholder="Ej. INC-2026-005" style="width:100%; padding:8px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:0.86rem; box-sizing:border-box;">
+                                </div>
+                                <div>
+                                    <label style="font-size:0.78rem; font-weight:700; display:block; margin-bottom:4px; color:#334155;">Descripción / Asunto</label>
+                                    <input type="text" id="pageNewTicketTitle" placeholder="Actividad o incidencia..." style="width:100%; padding:8px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:0.86rem; box-sizing:border-box;">
+                                </div>
+                                <div>
+                                    <label style="font-size:0.78rem; font-weight:700; display:block; margin-bottom:4px; color:#334155;">Empresa / Cliente</label>
+                                    <select id="pageNewTicketCompany" onchange="updatePageTicketServicesByCompany()" style="width:100%; padding:8px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:0.86rem; box-sizing:border-box;">
+                                        <option value="">General / Todas las empresas</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label style="font-size:0.78rem; font-weight:700; display:block; margin-bottom:4px; color:#334155;">Soporte / Proyecto</label>
+                                    <select id="pageNewTicketServiceSelect" style="width:100%; padding:8px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:0.86rem; box-sizing:border-box;">
+                                        <option value="">General / Sin especificar</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label style="font-size:0.78rem; font-weight:700; display:block; margin-bottom:4px; color:#334155;">Consultor (opcional)</label>
+                                    <select id="pageNewTicketConsultor" style="width:100%; padding:8px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:0.86rem; box-sizing:border-box;">
+                                        <option value="">Cualquier consultor</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label style="font-size:0.78rem; font-weight:700; display:block; margin-bottom:4px; color:#334155;">Prioridad</label>
+                                    <select id="pageNewTicketPriority" style="width:100%; padding:8px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:0.86rem; box-sizing:border-box;">
+                                        <option value="Alta">Alta</option>
+                                        <option value="Media" selected>Media</option>
+                                        <option value="Baja">Baja</option>
+                                    </select>
+                                </div>
+                                <div style="display:flex; gap:8px;">
+                                    <button type="button" class="add-btn" style="padding:9px 16px; border-radius:8px; font-size:0.85rem; cursor:pointer;" onclick="submitPageNewTicket()">
+                                        <i class="fa-solid fa-check"></i> Guardar Ticket
+                                    </button>
+                                    <button type="button" style="background:#f1f5f9; border:1px solid #cbd5e1; color:#334155; padding:9px 12px; border-radius:8px; font-size:0.85rem; cursor:pointer;" onclick="togglePageNewTicketForm(false)">
+                                        Cancelar
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Filtros y tabla de tickets -->
+                        <div class="crud-toolbar" style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:14px;">
+                            <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; flex:1;">
+                                <div class="search-box" style="max-width:340px; flex:1; min-width:220px;">
+                                    <i class="fa-solid fa-search"></i>
+                                    <input type="text" id="pageTicketsSearch" placeholder="Buscar por ticket, empresa, soporte..." oninput="renderPagePendingTicketsTable()">
+                                </div>
+                                <select id="pageTicketsStatusFilter" onchange="loadPagePendingTickets()" style="padding:9px 12px; border:1px solid #cbd5e1; border-radius:8px; font-size:0.86rem; background:#ffffff; color:#0f172a; min-width:210px;">
+                                    <option value="active">Abiertos (Pendiente / En Proceso)</option>
+                                    <option value="all">Todos los tickets</option>
+                                    <option value="Pendiente">Solo Pendientes</option>
+                                    <option value="En Proceso">Solo En Proceso</option>
+                                    <option value="Cerrado">Solo Cerrados</option>
+                                </select>
+                            </div>
+                            <span id="pageTicketsCountBadge" style="font-size:0.85rem; font-weight:700; color:#475569;">0 tickets</span>
+                        </div>
+
+                        <div class="crud-table-container">
+                            <table class="crud-table" style="width:100%;">
+                                <thead>
+                                    <tr>
+                                        <th>Ticket</th>
+                                        <th>Descripción</th>
+                                        <th>Empresa / Servicio</th>
+                                        <th>Consultor</th>
+                                        <th>Prioridad</th>
+                                        <th>Horas Acum.</th>
+                                        <th>Estado</th>
+                                        <th style="text-align:center;">Acciones</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="pagePendingTicketsBody">
+                                    <tr><td colspan="8" class="empty-cell" style="text-align:center; padding:30px; color:#64748b;"><i class="fa-solid fa-spinner fa-spin"></i> Cargando tickets abiertos...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
                     </div>
 
                     <!-- Sección de Nueva Asignación -->
@@ -2855,9 +3010,9 @@
         </div>
     </div>
 
-    <script src="../js/databaseMongoDB.js?v=55"></script>
+    <script src="../js/databaseMongoDB.js?v=60"></script>
     <script src="../js/modules/toastSystem.js?v=35"></script>
-    <script src="../js/auth.js?v=53"></script>
+    <script src="../js/auth.js?v=56"></script>
     <script src="../js/utils.js?v=35"></script>
     <script src="../js/settings-menu.js?v=37"></script>
     <script src="../js/csf-parser.js?v=35"></script>
@@ -2872,7 +3027,7 @@
     <script src="../js/modules/users/index.js?v=36"></script>
     <script src="../js/module-acronym-utils.js?v=36"></script>
     
-    <script src="admin.js?v=88"></script>
+    <script src="admin.js?v=93"></script>
     <script src="../js/modules/billingModule.js?v=52"></script>
 
 

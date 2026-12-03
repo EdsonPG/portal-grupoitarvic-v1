@@ -132,6 +132,40 @@ const userSchema = new mongoose.Schema({
     type: Date,
     default: null
   },
+  twoFactorEnabled: {
+    type: Boolean,
+    default: false
+  },
+  twoFactorSecret: {
+    type: String,
+    default: null,
+    select: false
+  },
+  twoFactorTempSecret: {
+    type: String,
+    default: null,
+    select: false
+  },
+  twoFactorAttempts: {
+    type: Number,
+    default: 0
+  },
+  twoFactorLockedUntil: {
+    type: Date,
+    default: null
+  },
+  twoFactorLastUsedStep: {
+    type: Number,
+    default: null
+  },
+  twoFactorEnabledAt: {
+    type: Date,
+    default: null
+  },
+  twoFactorBypass: {
+    type: Boolean,
+    default: false
+  },
   privacyAcceptance: {
     accepted: { type: Boolean, default: false },
     version: { type: String, default: null },

@@ -58,9 +58,15 @@ const reportSchema = new mongoose.Schema({
     type: String,
     default: ''
   },
+  rowId: {
+    type: String,
+    default: null
+  },
   evidence: [{
-    name: { type: String, default: 'Captura de pantalla' },
+    name: { type: String, default: 'Evidencia' },
     url: { type: String, required: true },
+    mimeType: { type: String, default: '' },
+    size: { type: Number, default: 0 },
     uploadedAt: { type: Date, default: Date.now }
   }],
   status: {

@@ -761,6 +761,75 @@ async function sendPrivacyNoticeAcceptanceEmail({
   }
 }
 
+/**
+ * Envía el código OTP de 6 dígitos para Verificación en 2 Pasos (2FA)
+ */
+async function sendTwoFactorCodeEmail(toEmail, code, userName = 'Usuario', expiresInMinutes = 10) {
+  const senderEmail = getSenderEmail();
+  const safeName = escapeMailHtml(userName || 'Usuario');
+  const safeCode = escapeMailHtml(String(code || '').trim());
+  const currentYear = new Date().getFullYear();
+
+  const mailOptions = {
+    from: `"Portal ARVIC" <${senderEmail}>`,
+    to: toEmail,
+    subject: `${safeCode} es tu código de verificación — Portal ARVIC`,
+    text: `Hola ${userName || 'Usuario'},\n\nTu código de verificación de 2 pasos para iniciar sesión en Portal ARVIC es:\n\n${code}\n\nEste código es válido durante ${expiresInMinutes} minutos y es de un solo uso.\n\nSi tú no solicitaste este acceso, te recomendamos cambiar tu contraseña de inmediato.\n\n— Portal ARVIC`,
+    html: `
+      <!DOCTYPE html>
+      <html lang="es">
+      <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Código de Verificación — Portal ARVIC</title>
+      </head>
+      <body style="margin:0; padding:0; background-color:#f1f5f9; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f1f5f9; padding:32px 16px;">
+          <tr>
+            <td align="center">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px; background-color:#ffffff; border-radius:14px; overflow:hidden; box-shadow:0 6px 24px rgba(15,23,42,0.08); border:1px solid #e2e8f0;">
+                <tr>
+                  <td style="background-color:#0f172a; padding:24px 30px; text-align:center;">
+                    <h1 style="margin:0; color:#ffffff; font-size:20px; font-weight:700; letter-spacing:0.3px;">Portal ARVIC</h1>
+                    <p style="margin:6px 0 0; color:#94a3b8; font-size:13px;">Verificación en Dos Pasos (2FA)</p>
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding:30px;">
+                    <p style="margin:0 0 14px; color:#0f172a; font-size:15px;">Hola <strong>${safeName}</strong>,</p>
+                    <p style="margin:0 0 22px; color:#475569; font-size:14px; line-height:1.55;">
+                      Ingresa el siguiente código de 6 dígitos para confirmar tu inicio de sesión en el Portal ARVIC:
+                    </p>
+                    <div style="background:#f0f9ff; border:2px dashed #0284c7; border-radius:12px; padding:18px; text-align:center; margin:0 0 22px;">
+                      <div style="font-family:'Courier New', Courier, monospace; font-size:34px; font-weight:800; letter-spacing:10px; color:#0f172a; padding-left:10px;">${safeCode}</div>
+                    </div>
+                    <p style="margin:0 0 12px; color:#475569; font-size:13px; line-height:1.5;">
+                      Este código expira en <strong>${expiresInMinutes} minutos</strong> y solo puede utilizarse una vez.
+                    </p>
+                    <p style="margin:0; color:#64748b; font-size:12px; line-height:1.5; background:#f8fafc; border-radius:8px; padding:10px 12px; border:1px solid #e2e8f0;">
+                      Si no fuiste tú quien intentó iniciar sesión, ignora este correo y cambia tu contraseña a la brevedad.
+                    </p>
+                  </td>
+                </tr>
+                <tr>
+                  <td style="background-color:#f8fafc; padding:14px 30px; text-align:center; border-top:1px solid #e2e8f0;">
+                    <p style="margin:0; color:#94a3b8; font-size:11px;">© ${currentYear} Grupo IT ARVIC. Mensaje automático de seguridad.</p>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+        </table>
+      </body>
+      </html>
+    `
+  };
+
+  const info = await transporter.sendMail(mailOptions);
+  console.log('🔐 Código 2FA enviado a:', toEmail, '| MessageId:', info.messageId);
+  return info;
+}
+
 module.exports = { 
   sendPasswordResetEmail, 
   sendSupportEmail, 
@@ -768,6 +837,7 @@ module.exports = {
   sendPrivacyNoticeAcceptanceEmail,
   sendReportStatusEmail,
   sendContractPendingSignEmail,
-  sendContractSignedNotificationToAdmin
+  sendContractSignedNotificationToAdmin,
+  sendTwoFactorCodeEmail
 };
 

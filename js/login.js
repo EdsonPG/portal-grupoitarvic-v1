@@ -3,7 +3,7 @@
  * Maneja el formulario de inicio de sesión y redirecciones
  */
 
-document.addEventListener('DOMContentLoaded', function() {
+document.addEventListener('DOMContentLoaded', function () {
     // Verificar si ya hay una sesión activa y si el token sigue siendo válido
     if (window.AuthSys && window.AuthSys.isAuthenticated()) {
         const token = localStorage.getItem('arvic_token') || sessionStorage.getItem('arvic_token');
@@ -42,17 +42,17 @@ function setupEventListeners() {
     if (form) {
         form.addEventListener('submit', handleLogin);
     }
-    
+
     // Toggle visibilidad contraseña
     const toggleBtn = document.getElementById('togglePasswordBtn');
     if (toggleBtn) {
-        toggleBtn.addEventListener('click', function(e) {
+        toggleBtn.addEventListener('click', function (e) {
             e.preventDefault();
             e.stopPropagation();
             togglePasswordVisibility(e);
         });
     }
-    
+
     // Enter key navigation (simplificado)
     setupKeyboardNavigation();
 }
@@ -60,15 +60,15 @@ function setupEventListeners() {
 
 function setupKeyboardNavigation() {
     const inputs = ['userId', 'password'];
-    
+
     inputs.forEach((inputId, index) => {
         const input = document.getElementById(inputId);
         if (!input) return; // Protección adicional
-        
-        input.addEventListener('keydown', function(e) {
+
+        input.addEventListener('keydown', function (e) {
             if (e.key === 'Enter') {
                 e.preventDefault();
-                
+
                 if (index < inputs.length - 1) {
                     const nextInput = document.getElementById(inputs[index + 1]);
                     if (nextInput) nextInput.focus();
@@ -88,119 +88,139 @@ function safeSetPrefetchCache(key, payload) {
         localStorage.removeItem('arvic_cliente_prefetched_data');
         localStorage.setItem(key, JSON.stringify(payload));
     } catch (storageErr) {
-        try { localStorage.removeItem(key); } catch (e) {}
+        try { localStorage.removeItem(key); } catch (e) { }
         console.warn(`⚠️ Prefetch omitido para ${key} (cuota de almacenamiento excedida); el panel cargará directo desde el servidor.`);
     }
 }
 
+let pending2FATempToken = null;
+let pending2FAUserId = null;
+let resend2FACooldownTimer = null;
+
+async function completePostLoginFlow(user, userId, activeButton) {
+    showLoadingState(activeButton, true, 'Cargando datos del sistema...');
+
+    // Pre-cargar datos del portal según el rol (Consolidado, tolerante a cuota de localStorage)
+    if (user.role === 'admin' || user.role === 'admin_operativo') {
+        const res = await window.PortalDB.getAllAdminData();
+        if (res && res.success && res.data) {
+            window.PortalDB.prefillCacheFromAllData(res.data);
+
+            safeSetPrefetchCache('arvic_admin_prefetched_data', {
+                users: window.PortalDB.cache.users,
+                companies: window.PortalDB.cache.companies,
+                projects: window.PortalDB.cache.projects,
+                assignments: window.PortalDB.cache.assignments,
+                supports: window.PortalDB.cache.supports,
+                modules: window.PortalDB.cache.modules,
+                reports: window.PortalDB.cache.reports,
+                projectAssignments: window.PortalDB.cache.projectAssignments,
+                taskAssignments: window.PortalDB.cache.taskAssignments,
+                tarifario: window.PortalDB.cache.tarifario,
+                timestamp: Date.now()
+            });
+        } else {
+            throw new Error(res ? res.message : 'Error al precargar datos de Admin');
+        }
+    } else if (user.role === 'consultor') {
+        const res = await window.PortalDB.getAllConsultorData();
+        if (res && res.success && res.data) {
+            window.PortalDB.prefillConsultorCacheFromAllData(res.data);
+
+            safeSetPrefetchCache('arvic_consultor_prefetched_data', {
+                supportAssignmentsData: Object.values(window.PortalDB.cache.assignments || {}),
+                allProjectAssignments: Object.values(window.PortalDB.cache.projectAssignments || {}),
+                allTaskAssignments: Object.values(window.PortalDB.cache.taskAssignments || {}),
+                companiesList: Object.values(window.PortalDB.cache.companies || {}),
+                supportsList: Object.values(window.PortalDB.cache.supports || {}),
+                modulesList: Object.values(window.PortalDB.cache.modules || {}),
+                projectsList: Object.values(window.PortalDB.cache.projects || {}),
+                allReportsList: Object.values(window.PortalDB.cache.reports || {}),
+                timestamp: Date.now()
+            });
+        } else {
+            throw new Error(res ? res.message : 'Error al precargar datos de Consultor');
+        }
+    } else if (user.role === 'cliente') {
+        const res = await window.PortalDB.getAllClienteData();
+        if (res && res.success && res.data) {
+            window.PortalDB.prefillClienteCacheFromAllData(res.data);
+
+            safeSetPrefetchCache('arvic_cliente_prefetched_data', {
+                company: res.data.company,
+                companiesList: Object.values(window.PortalDB.cache.companies || {}),
+                supportsList: Object.values(window.PortalDB.cache.supports || {}),
+                modulesList: Object.values(window.PortalDB.cache.modules || {}),
+                projectsList: Object.values(window.PortalDB.cache.projects || {}),
+                allReportsList: Object.values(window.PortalDB.cache.reports || {}),
+                allTarifarioList: Object.values(window.PortalDB.cache.tarifario || {}),
+                timestamp: Date.now()
+            });
+        } else {
+            console.warn('Advertencia al precargar datos de Cliente:', res?.message);
+        }
+    }
+
+    showSuccess(`¡Bienvenido ${user.name}! Redirigiendo...`);
+
+    // Guardar último usuario exitoso
+    try { localStorage.setItem('arvic_last_user_id', userId || user.userId || ''); } catch (e) { }
+
+    setTimeout(() => {
+        redirectToUserDashboard(user);
+    }, 800);
+}
+
 async function handleLogin(e) {
     e.preventDefault();
-    
-    const submitButton = document.querySelector('.login-btn');
+
+    const submitButton = document.querySelector('#loginForm .login-btn');
     if (submitButton && submitButton.disabled) return;
     const userId = document.getElementById('userId').value.trim();
     const password = document.getElementById('password').value;
-    
+
     // Limpiar mensajes anteriores
     hideMessages();
-    
+
     // Validaciones básicas
     if (!validateLoginForm(userId, password)) {
         return;
     }
-    
+
     // Mostrar estado de carga
     showLoadingState(submitButton, true, 'Iniciando sesión...');
-    
+
     try {
         // LOGIN SIMPLIFICADO - sin parámetro userType
         const result = await window.AuthSys.login(userId, password);
-        
-        if (result.success) {
-            showLoadingState(submitButton, true, 'Cargando datos del sistema...');
-            
-            // Pre-cargar datos del portal según el rol (Consolidado, tolerante a cuota de localStorage)
-            if (result.user.role === 'admin' || result.user.role === 'admin_operativo') {
-                const res = await window.PortalDB.getAllAdminData();
-                if (res && res.success && res.data) {
-                    window.PortalDB.prefillCacheFromAllData(res.data);
-                    
-                    safeSetPrefetchCache('arvic_admin_prefetched_data', {
-                        users: window.PortalDB.cache.users,
-                        companies: window.PortalDB.cache.companies,
-                        projects: window.PortalDB.cache.projects,
-                        assignments: window.PortalDB.cache.assignments,
-                        supports: window.PortalDB.cache.supports,
-                        modules: window.PortalDB.cache.modules,
-                        reports: window.PortalDB.cache.reports,
-                        projectAssignments: window.PortalDB.cache.projectAssignments,
-                        taskAssignments: window.PortalDB.cache.taskAssignments,
-                        tarifario: window.PortalDB.cache.tarifario,
-                        timestamp: Date.now()
-                    });
-                } else {
-                    throw new Error(res ? res.message : 'Error al precargar datos de Admin');
-                }
-            } else if (result.user.role === 'consultor') {
-                const res = await window.PortalDB.getAllConsultorData();
-                if (res && res.success && res.data) {
-                    window.PortalDB.prefillConsultorCacheFromAllData(res.data);
-                    
-                    safeSetPrefetchCache('arvic_consultor_prefetched_data', {
-                        supportAssignmentsData: Object.values(window.PortalDB.cache.assignments || {}),
-                        allProjectAssignments: Object.values(window.PortalDB.cache.projectAssignments || {}),
-                        allTaskAssignments: Object.values(window.PortalDB.cache.taskAssignments || {}),
-                        companiesList: Object.values(window.PortalDB.cache.companies || {}),
-                        supportsList: Object.values(window.PortalDB.cache.supports || {}),
-                        modulesList: Object.values(window.PortalDB.cache.modules || {}),
-                        projectsList: Object.values(window.PortalDB.cache.projects || {}),
-                        allReportsList: Object.values(window.PortalDB.cache.reports || {}),
-                        timestamp: Date.now()
-                    });
-                } else {
-                    throw new Error(res ? res.message : 'Error al precargar datos de Consultor');
-                }
-            } else if (result.user.role === 'cliente') {
-                const res = await window.PortalDB.getAllClienteData();
-                if (res && res.success && res.data) {
-                    window.PortalDB.prefillClienteCacheFromAllData(res.data);
-                    
-                    safeSetPrefetchCache('arvic_cliente_prefetched_data', {
-                        company: res.data.company,
-                        companiesList: Object.values(window.PortalDB.cache.companies || {}),
-                        supportsList: Object.values(window.PortalDB.cache.supports || {}),
-                        modulesList: Object.values(window.PortalDB.cache.modules || {}),
-                        projectsList: Object.values(window.PortalDB.cache.projects || {}),
-                        allReportsList: Object.values(window.PortalDB.cache.reports || {}),
-                        allTarifarioList: Object.values(window.PortalDB.cache.tarifario || {}),
-                        timestamp: Date.now()
-                    });
-                } else {
-                    console.warn('Advertencia al precargar datos de Cliente:', res?.message);
-                }
-            }
-            
-            showSuccess(`¡Bienvenido ${result.user.name}! Redirigiendo...`);
-            
-            // Guardar último usuario exitoso
-            try { localStorage.setItem('arvic_last_user_id', userId); } catch (e) {}
-            
-            setTimeout(() => {
-                redirectToUserDashboard(result.user);
-            }, 1000);
-            
+
+        if (result.success && result.requires2FA) {
+            pending2FATempToken = result.tempToken;
+            pending2FAUserId = userId;
+            showLoadingState(submitButton, false);
+            toggleTwoFactorView(true, {
+                mode: result.twoFactorMode || 'verify',
+                qrDataUrl: result.qrDataUrl || null,
+                manualKey: result.manualKey || '',
+                accountLabel: result.accountLabel || ''
+            });
+            return;
+        }
+
+        if (result.success && result.user) {
+            await completePostLoginFlow(result.user, userId, submitButton);
         } else {
             showError(result.message);
             showLoadingState(submitButton, false);
-            
+
             // Focus en el campo apropiado
-            if (result.message.includes('Usuario') || result.message.includes('usuario')) {
+            if (result.message && (result.message.includes('Usuario') || result.message.includes('usuario'))) {
                 document.getElementById('userId').focus();
             } else {
                 document.getElementById('password').focus();
             }
         }
-        
+
     } catch (error) {
         console.error('Login/Prefetch error:', error);
         showError('Error de conexión o al cargar datos del sistema. Intente nuevamente.');
@@ -215,35 +235,35 @@ function validateLoginForm(userId, password) {
         document.getElementById('userId').focus();
         return false;
     }
-    
+
     if (!password) {
         showError('La contraseña es requerida');
         document.getElementById('password').focus();
         return false;
     }
-    
+
     return true;
 }
 
 function redirectToUserDashboard(user = null) {
     const currentUser = user || window.AuthSys.getCurrentUser();
-    
+
     if (!currentUser) {
         showError('Error: No se pudo determinar el tipo de usuario');
         return;
     }
-    
-    // Redireccionar según el rol
-    switch(currentUser.role) {
+
+    // Redireccionar según el rol (usando replace para evitar ciclos con el historial del navegador)
+    switch (currentUser.role) {
         case 'admin':
         case 'admin_operativo':
-            window.location.href = 'admin/dashboard.html';
+            window.location.replace('admin/dashboard.html');
             break;
         case 'consultor':
-            window.location.href = 'consultor/dashboard.html';
+            window.location.replace('consultor/dashboard.html');
             break;
         case 'cliente':
-            window.location.href = 'cliente/dashboard.html';
+            window.location.replace('cliente/dashboard.html');
             break;
         default:
             showError('Tipo de usuario no válido');
@@ -294,7 +314,7 @@ function showSuccess(message) {
 function hideMessages() {
     const errorDiv = document.getElementById('errorMessage');
     const successDiv = document.getElementById('successMessage');
-    
+
     if (errorDiv) errorDiv.style.display = 'none';
     if (successDiv) successDiv.style.display = 'none';
 }
@@ -305,7 +325,7 @@ function hideMessages() {
 function checkLogoutMessage() {
     const urlParams = new URLSearchParams(window.location.search);
     const logoutMessage = urlParams.get('logout');
-    
+
     if (logoutMessage === 'success') {
         showSuccess('Sesión cerrada correctamente');
         // Limpiar URL
@@ -317,14 +337,14 @@ function checkLogoutMessage() {
 function checkStoredMessages() {
     const storedMessage = localStorage.getItem('login_message');
     const storedType = localStorage.getItem('login_message_type');
-    
+
     if (storedMessage && storedType) {
         if (storedType === 'error') {
             showError(storedMessage);
         } else if (storedType === 'success') {
             showSuccess(storedMessage);
         }
-        
+
         // Limpiar mensajes almacenados
         localStorage.removeItem('login_message');
         localStorage.removeItem('login_message_type');
@@ -334,8 +354,8 @@ function checkStoredMessages() {
 // Prevenir el envío del formulario con Enter en campos específicos
 function preventFormSubmissionOnSpecificKeys() {
     const form = document.getElementById('loginForm');
-    
-    form.addEventListener('keydown', function(e) {
+
+    form.addEventListener('keydown', function (e) {
         // Prevenir envío accidental con Ctrl+Enter o similar
         if (e.ctrlKey && e.key === 'Enter') {
             e.preventDefault();
@@ -351,7 +371,7 @@ function handleConnectionError() {
 // Auto-completar último usuario usado (opcional)
 function loadLastUser() {
     const lastUserId = localStorage.getItem('arvic_last_user_id');
-    
+
     if (lastUserId) {
         const userIdField = document.getElementById('userId');
         if (userIdField) {
@@ -370,19 +390,209 @@ function saveLastUser(userId, userType) {
 // === INICIALIZACIÓN ADICIONAL ===
 
 // Ejecutar verificaciones adicionales cuando la página esté lista
-document.addEventListener('DOMContentLoaded', function() {
+document.addEventListener('DOMContentLoaded', function () {
     checkLogoutMessage();
     checkStoredMessages();
     preventFormSubmissionOnSpecificKeys();
-    
+
     // Cargar último usuario solo si no hay sesión activa
     if (!window.AuthSys.isAuthenticated()) {
         loadLastUser();
     }
 
-    // === RECUPERACIÓN DE CONTRASEÑA ===
+    // === RECUPERACIÓN DE CONTRASEÑA Y VERIFICACIÓN 2FA ===
     setupForgotPassword();
+    setupTwoFactorForm();
 });
+
+// === SISTEMA DE VERIFICACIÓN EN 2 PASOS (APP AUTENTICADORA / QR TOTP) ===
+
+let pending2FAMode = 'verify';
+
+function setupTwoFactorForm() {
+    const codeInput = document.getElementById('twoFactorCodeInput');
+    const verifyBtn = document.getElementById('verifyTwoFactorBtn');
+    const copyBtn = document.getElementById('copyTwoFactorKeyBtn');
+    const backLink = document.getElementById('backFromTwoFactorLink');
+
+    if (codeInput) {
+        codeInput.addEventListener('input', function() {
+            this.value = this.value.replace(/\D/g, '').slice(0, 6);
+        });
+        codeInput.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                handleVerifyTwoFactor();
+            }
+        });
+    }
+
+    if (verifyBtn) {
+        verifyBtn.addEventListener('click', handleVerifyTwoFactor);
+    }
+
+    if (copyBtn) {
+        copyBtn.addEventListener('click', async function() {
+            const keyEl = document.getElementById('twoFactorManualKey');
+            const rawKey = (keyEl?.textContent || '').replace(/\s+/g, '');
+            if (!rawKey) return;
+            try {
+                await navigator.clipboard.writeText(rawKey);
+                showSuccess('Clave copiada al portapapeles');
+            } catch (_) {
+                showSuccess('Clave lista: ' + rawKey);
+            }
+        });
+    }
+
+    if (backLink) {
+        backLink.addEventListener('click', function(e) {
+            e.preventDefault();
+            toggleTwoFactorView(false);
+        });
+    }
+}
+
+function toggleTwoFactorView(show2FA, info = {}) {
+    const loginForm = document.getElementById('loginForm');
+    const forgotSection = document.getElementById('forgotPasswordSection');
+    const forgotForm = document.getElementById('forgotPasswordForm');
+    const twoFactorForm = document.getElementById('twoFactorForm');
+    const welcomeText = document.querySelector('.welcome-text');
+    const qrBox = document.getElementById('twoFactorQrSetupBox');
+    const qrImg = document.getElementById('twoFactorQrImg');
+    const manualKeyEl = document.getElementById('twoFactorManualKey');
+    const titleEl = document.getElementById('twoFactorTitle');
+    const subtitleEl = document.getElementById('twoFactorSubtitle');
+    const labelEl = document.getElementById('twoFactorCodeLabel');
+    const verifyBtn = document.getElementById('verifyTwoFactorBtn');
+    const helpHint = document.getElementById('twoFactorHelpHint');
+
+    hideMessages();
+
+    if (show2FA) {
+        const isSetup = info.mode === 'setup' && Boolean(info.qrDataUrl);
+        pending2FAMode = isSetup ? 'setup' : 'verify';
+
+        if (loginForm) loginForm.style.display = 'none';
+        if (forgotSection) forgotSection.style.display = 'none';
+        if (forgotForm) forgotForm.style.display = 'none';
+        if (twoFactorForm) twoFactorForm.style.display = 'block';
+        if (welcomeText) welcomeText.textContent = isSetup ? 'Configurar Autenticador' : 'Verificación en Dos Pasos';
+
+        if (titleEl) {
+            titleEl.innerHTML = isSetup
+                ? '<i class="fas fa-qrcode" style="color:#0284c7;"></i> Vincular App Autenticadora'
+                : '<i class="fas fa-shield-halved" style="color:#0284c7;"></i> Verificación en 2 Pasos';
+        }
+        if (subtitleEl) {
+            subtitleEl.textContent = isSetup
+                ? 'Esta configuración se realiza una sola vez para proteger tu cuenta.'
+                : 'Abre Google Authenticator o Microsoft Authenticator e ingresa el código de 6 dígitos.';
+        }
+        if (labelEl) {
+            labelEl.textContent = isSetup
+                ? '2. Ingresa el código de 6 dígitos que muestra la app'
+                : 'Código de la App Autenticadora (6 dígitos)';
+        }
+        if (verifyBtn) {
+            verifyBtn.disabled = false;
+            verifyBtn.classList.remove('loading');
+            verifyBtn.innerHTML = isSetup
+                ? '<i class="fas fa-check-circle"></i> Activar y Entrar'
+                : '<i class="fas fa-check-circle"></i> Verificar y Entrar';
+        }
+        if (qrBox) {
+            qrBox.style.display = isSetup ? 'block' : 'none';
+        }
+        if (qrImg) {
+            qrImg.src = isSetup ? info.qrDataUrl : '';
+        }
+        if (manualKeyEl) {
+            manualKeyEl.textContent = isSetup ? (info.manualKey || '') : '';
+        }
+        if (helpHint) {
+            helpHint.style.display = isSetup ? 'none' : 'block';
+        }
+
+        const codeInput = document.getElementById('twoFactorCodeInput');
+        if (codeInput) {
+            codeInput.value = '';
+            setTimeout(() => codeInput.focus(), 60);
+        }
+    } else {
+        pending2FATempToken = null;
+        pending2FAUserId = null;
+        pending2FAMode = 'verify';
+        if (qrImg) qrImg.src = '';
+        if (qrBox) qrBox.style.display = 'none';
+        if (twoFactorForm) twoFactorForm.style.display = 'none';
+        if (forgotForm) forgotForm.style.display = 'none';
+        if (loginForm) loginForm.style.display = 'block';
+        if (forgotSection) forgotSection.style.display = 'block';
+        if (welcomeText) welcomeText.textContent = 'Portal de Gestión y Servicios';
+
+        const passwordInput = document.getElementById('password');
+        if (passwordInput) {
+            passwordInput.value = '';
+            passwordInput.focus();
+        }
+    }
+}
+
+async function handleVerifyTwoFactor() {
+    const codeInput = document.getElementById('twoFactorCodeInput');
+    const verifyBtn = document.getElementById('verifyTwoFactorBtn');
+    if (!codeInput || !verifyBtn || verifyBtn.disabled) return;
+
+    const code = codeInput.value.replace(/\D/g, '').trim();
+    hideMessages();
+
+    if (!pending2FATempToken) {
+        showError('Tu sesión de verificación expiró. Inicia sesión nuevamente.');
+        toggleTwoFactorView(false);
+        return;
+    }
+
+    if (code.length !== 6) {
+        showError('Ingresa los 6 dígitos que muestra tu app autenticadora.');
+        codeInput.focus();
+        return;
+    }
+
+    const defaultBtnHtml = pending2FAMode === 'setup'
+        ? '<i class="fas fa-check-circle"></i> Activar y Entrar'
+        : '<i class="fas fa-check-circle"></i> Verificar y Entrar';
+
+    verifyBtn.classList.add('loading');
+    verifyBtn.disabled = true;
+    verifyBtn.innerHTML = '<span>Verificando código...</span>';
+
+    try {
+        const result = await window.AuthSys.verifyTwoFactor(pending2FATempToken, code);
+        if (result.success && result.user) {
+            await completePostLoginFlow(result.user, pending2FAUserId, verifyBtn);
+        } else {
+            showError(result.message || 'Código de verificación incorrecto.');
+            verifyBtn.classList.remove('loading');
+            verifyBtn.disabled = false;
+            verifyBtn.innerHTML = defaultBtnHtml;
+
+            if (result.code === '2FA_SESSION_EXPIRED' || result.code === '2FA_INVALID_TOKEN') {
+                setTimeout(() => toggleTwoFactorView(false), 1200);
+            } else {
+                codeInput.select();
+                codeInput.focus();
+            }
+        }
+    } catch (error) {
+        console.error('Error en verify 2FA:', error);
+        showError('Error de conexión o al cargar datos del sistema. Intente nuevamente.');
+        verifyBtn.classList.remove('loading');
+        verifyBtn.disabled = false;
+        verifyBtn.innerHTML = defaultBtnHtml;
+    }
+}
 
 // === SISTEMA DE RECUPERACIÓN DE CONTRASEÑA ===
 
@@ -393,14 +603,14 @@ function setupForgotPassword() {
     const recoveryEmailInput = document.getElementById('recoveryEmail');
 
     if (forgotLink) {
-        forgotLink.addEventListener('click', function(e) {
+        forgotLink.addEventListener('click', function (e) {
             e.preventDefault();
             toggleForgotPasswordView(true);
         });
     }
 
     if (backToLoginLink) {
-        backToLoginLink.addEventListener('click', function(e) {
+        backToLoginLink.addEventListener('click', function (e) {
             e.preventDefault();
             toggleForgotPasswordView(false);
         });
@@ -412,7 +622,7 @@ function setupForgotPassword() {
 
     // Enter key en el campo de email
     if (recoveryEmailInput) {
-        recoveryEmailInput.addEventListener('keydown', function(e) {
+        recoveryEmailInput.addEventListener('keydown', function (e) {
             if (e.key === 'Enter') {
                 e.preventDefault();
                 handleForgotPassword();
@@ -483,9 +693,9 @@ async function handleForgotPassword() {
     sendBtn.innerHTML = '<span>Enviando...</span>';
 
     try {
-        const isDevelopment = window.location.hostname === 'localhost' || 
-                             window.location.hostname === '127.0.0.1';
-        const API_URL = isDevelopment 
+        const isDevelopment = window.location.hostname === 'localhost' ||
+            window.location.hostname === '127.0.0.1';
+        const API_URL = isDevelopment
             ? 'http://localhost:3000/api'
             : `${window.location.origin}/api`;
 
@@ -519,19 +729,19 @@ async function handleForgotPassword() {
 // === MANEJO DE ERRORES GLOBALES ===
 
 // Capturar errores en consola sin bloquear la interfaz
-window.addEventListener('error', function(e) {
+window.addEventListener('error', function (e) {
     console.error('Error no manejado en login:', e.error || e.message);
 });
 
 // Capturar promesas rechazadas no manejadas en consola
-window.addEventListener('unhandledrejection', function(e) {
+window.addEventListener('unhandledrejection', function (e) {
     console.error('Promesa rechazada en login:', e.reason);
 });
 
 // === ACCESIBILIDAD ===
 
 // Mejorar accesibilidad con navegación por teclado
-document.addEventListener('keydown', function(e) {
+document.addEventListener('keydown', function (e) {
     // Escape para limpiar mensajes
     if (e.key === 'Escape') {
         hideMessages();
@@ -546,7 +756,7 @@ function togglePasswordVisibility(e) {
     const passwordInput = document.getElementById('password');
     const icon = document.getElementById('togglePasswordIcon');
     if (!passwordInput) return;
-    
+
     const isPassword = (passwordInput.getAttribute('type') === 'password' || passwordInput.type === 'password');
     if (isPassword) {
         passwordInput.setAttribute('type', 'text');
@@ -562,4 +772,4 @@ function togglePasswordVisibility(e) {
         }
     }
 }
-window.togglePasswordVisibility = togglePasswordVisibility;
+window.togglePasswordVisibility = togglePasswordVisibility;
