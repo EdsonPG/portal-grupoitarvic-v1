@@ -9,7 +9,7 @@
     <title>Panel Administrador - Grupo It Arvic</title>
     <script src="../js/consoleGuard.js?v=1"></script>
     <link rel="stylesheet" href="../css/shared.css?v=69">
-    <link rel="stylesheet" href="../css/admin.css?v=74">
+    <link rel="stylesheet" href="../css/admin.css?v=75">
     <link rel="stylesheet" href="../css/arvic-pdf-styles.css?v=65">
     <link rel="stylesheet" href="../css/notifications.css?v=70">
     <link rel="stylesheet" href="../css/activity-report.css?v=65">
@@ -1868,6 +1868,7 @@
                                 <label for="historialTypeFilter">Tipo:</label>
                                 <select id="historialTypeFilter" onchange="updateGeneratedReportsList()">
                                     <option value="all">Todos los Tipos</option>
+                                    <option value="consolidado-tickets"> Consolidado por Tickets</option>
                                     <option value="pago-consultor-general"> Pago Consultor (General)</option>
                                     <option value="pago-consultor-especifico"> Pago Consultor (Específico)</option>
                                     <option value="cliente-soporte"> Cliente Soporte</option>
@@ -3022,7 +3023,7 @@
         </div>
     </div>
 
-    <script src="../js/databaseMongoDB.js?v=63"></script>
+    <script src="../js/databaseMongoDB.js?v=64"></script>
     <script src="../js/modules/toastSystem.js?v=35"></script>
     <script src="../js/arvic-dialogs.js?v=2"></script>
     <script src="../js/auth.js?v=56"></script>
@@ -3040,15 +3041,15 @@
     <script src="../js/modules/users/index.js?v=37"></script>
     <script src="../js/module-acronym-utils.js?v=37"></script>
     
-    <script src="admin.js?v=98"></script>
+    <script src="admin.js?v=99"></script>
     <script src="../js/modules/billingModule.js?v=54"></script>
 
 
 
     <script src="../js/supportBot.js?v=54"></script>
     <script src="../js/modules/calendarModule.js?v=8"></script>
-    <script src="../js/activity-report-generator.js?v=8"></script>
-    <script src="../js/arvic-pdf-exporter.js?v=8"></script>
+    <script src="../js/activity-report-generator.js?v=9"></script>
+    <script src="../js/arvic-pdf-exporter.js?v=9"></script>
     <script src="../js/chatWidget.js?v=55"></script>
 
     <!-- Compatibilidad con funciones legadas (Contenedores Fantasma) -->

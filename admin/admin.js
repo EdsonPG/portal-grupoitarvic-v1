@@ -953,82 +953,121 @@ const CACHE_DURATION = 5 * 60 * 1000;
 
 // Aquí se configuran la sección de reportes de Arvic
 const ARVIC_REPORTS = {
-    'pago-consultor-general': { 
-        name: 'Pago Consultor Soporte (General)',
-        icon: '<i class="fa-solid fa-money-bill"></i>',
-        description: 'Información general de todos los soportes con cálculo de pagos para consultores',
-        audience: '<i class="fa-solid fa-crown"></i> Administradores y Gerentes',
-        filters: ['time', 'support'],
-        structure: ['ID EMPRESA', 'CONSULTOR', 'SOPORTE', 'ORIGEN', 'MÓDULO', 'TIEMPO', 'TARIFA', 'TOTAL'],  // ✅ MODIFICADO
-        editableFields: ['TIEMPO', 'TARIFA'],  
-        excelTitle: 'RESUMEN DE PAGO A CONSULTOR'
-    },
-    'pago-consultor-especifico': {
-        name: 'Pago Consultor Soporte (Consultor)',
-        icon: '<i class="fa-solid fa-user"></i>',
-        description: 'Datos de soportes de un consultor específico con filtros flexibles',
-        audience: '<i class="fa-solid fa-user"></i> Consultores y Supervisores',
-        filters: ['consultant', 'support', 'time'],
-        structure: ['ID EMPRESA', 'CONSULTOR', 'SOPORTE', 'ORIGEN', 'MÓDULO', 'TIEMPO', 'TARIFA', 'TOTAL'],  // ✅ MODIFICADO
-        editableFields: ['TIEMPO', 'TARIFA'],  // ✅ MODIFICADO
-        excelTitle: 'PAGO A CONSULTOR'
-    },
-    'cliente-soporte': {
-        name: 'Cliente Soporte (Cliente)',
-        icon: '<i class="fa-solid fa-headset"></i>',
-        description: 'Soportes brindados a un cliente específico para transparencia de servicios',
-        audience: '<i class="fa-solid fa-building"></i> Clientes y Atención al Cliente',
+    'consolidado-tickets': {
+        name: 'Consolidado por Tickets / Requerimientos',
+        icon: '<i class="fa-solid fa-ticket"></i>',
+        tone: 'violet',
+        category: 'control',
+        badge: 'NUEVO · 2 Hojas',
+        isNew: true,
+        description: 'Cruce completo de tickets abiertos, consultores, horas acumuladas, costos, cobros y margen con bitácora de actividades',
+        audience: '<i class="fa-solid fa-crown"></i> Seguimiento y Facturación',
         filters: ['client', 'support', 'time'],
-        structure: ['SOPORTE', 'ORIGEN', 'MÓDULO', 'TIEMPO', 'TARIFA', 'TOTAL'],  // ✅ MODIFICADO
-        editableFields: ['TIEMPO', 'TARIFA'],  // ✅ MODIFICADO
-        excelTitle: 'Cliente: [Nombre]'
+        structure: ['TICKET', 'DESCRIPCIÓN', 'EMPRESA / SERVICIO', 'CONSULTORES', 'ACTIVIDADES', 'HORAS', 'COSTO', 'COBRO', 'MARGEN'],
+        editableFields: [],
+        excelTitle: 'CONSOLIDADO POR TICKETS Y REQUERIMIENTOS',
+        specialFormat: 'tickets-consolidado'
     },
     'remanente': {
         name: 'Reporte Remanente',
         icon: '<i class="fa-solid fa-chart-pie"></i>',
-        description: 'Información acumulada de reportes aprobados dividida por semanas del mes',
-        audience: '<i class="fa-solid fa-crown"></i> Administradores - Seguimiento',
+        tone: 'blue',
+        category: 'control',
+        badge: 'Semanal + Bolsa',
+        description: 'Control mensual dividido por semanas con seguimiento automático de bolsa de horas contratada, saldo remanente y proyectos',
+        audience: '<i class="fa-solid fa-crown"></i> Seguimiento de Bolsa',
         filters: ['client', 'supportType', 'month', 'project'],
         structure: ['Total de Horas', 'SEMANA 1', 'SEMANA 2', 'SEMANA 3', 'SEMANA 4'],
-        editableFields: ['TIEMPO', 'TARIFA'],  // ✅ MODIFICADO
+        editableFields: ['TIEMPO', 'TARIFA'],
         excelTitle: 'REPORTE REMANENTE',
         specialFormat: 'weekly'
     },
     'proyecto-general': {
         name: 'Proyecto (General)',
         icon: '<i class="fa-solid fa-folder-open"></i>',
-        description: 'Información general de todos los proyectos con recursos asignados',
+        tone: 'teal',
+        category: 'control',
+        badge: 'Excel 2 Hojas + PDF',
+        description: 'Consolidado de todos los proyectos con recursos asignados, horas aprobadas y cálculo de totales',
         audience: '<i class="fa-solid fa-crown"></i> Administradores y Gerentes',
         filters: ['time', 'project'],
-        structure: ['ID EMPRESA', 'CONSULTOR', 'ORIGEN', 'MÓDULO', 'TIEMPO', 'TARIFA', 'TOTAL'],  // ✅ MODIFICADO
-        editableFields: ['TIEMPO', 'TARIFA'],  // ✅ MODIFICADO
-        excelTitle: 'Proyecto: [Nombre]'
+        structure: ['ID EMPRESA', 'CONSULTOR', 'ORIGEN', 'MÓDULO', 'TIEMPO', 'TARIFA', 'TOTAL'],
+        editableFields: ['TIEMPO', 'TARIFA'],
+        excelTitle: 'PROYECTO GENERAL'
+    },
+    'pago-consultor-general': { 
+        name: 'Pago Consultor Soporte (General)',
+        icon: '<i class="fa-solid fa-money-bill-wave"></i>',
+        tone: 'emerald',
+        category: 'pagos',
+        badge: 'Excel 2 Hojas + PDF',
+        description: 'Resumen global de soportes y tareas con cálculo de honorarios a pagar para todos los consultores',
+        audience: '<i class="fa-solid fa-crown"></i> Nómina / Pagos',
+        filters: ['time', 'support'],
+        structure: ['ID EMPRESA', 'CONSULTOR', 'SOPORTE', 'ORIGEN', 'MÓDULO', 'TIEMPO', 'TARIFA', 'TOTAL'],
+        editableFields: ['TIEMPO', 'TARIFA'],  
+        excelTitle: 'RESUMEN DE PAGO A CONSULTOR'
+    },
+    'pago-consultor-especifico': {
+        name: 'Pago Consultor Soporte (Consultor)',
+        icon: '<i class="fa-solid fa-user-tie"></i>',
+        tone: 'emerald',
+        category: 'pagos',
+        badge: 'Excel 2 Hojas + PDF',
+        description: 'Desglose individual de soportes y tareas de un consultor específico con filtros por periodo',
+        audience: '<i class="fa-solid fa-user"></i> Pago Individual',
+        filters: ['consultant', 'support', 'time'],
+        structure: ['ID EMPRESA', 'CONSULTOR', 'SOPORTE', 'ORIGEN', 'MÓDULO', 'TIEMPO', 'TARIFA', 'TOTAL'],
+        editableFields: ['TIEMPO', 'TARIFA'],
+        excelTitle: 'PAGO A CONSULTOR'
+    },
+    'proyecto-consultor': {
+        name: 'Proyecto (Consultor)',
+        icon: '<i class="fa-solid fa-user-gear"></i>',
+        tone: 'emerald',
+        category: 'pagos',
+        badge: 'Excel 2 Hojas + PDF',
+        description: 'Horas y pagos en proyectos asignados a un consultor específico para control individual',
+        audience: '<i class="fa-solid fa-user"></i> Pago Proyectos',
+        filters: ['consultant', 'project', 'time'],
+        structure: ['ID EMPRESA', 'CONSULTOR', 'ORIGEN', 'MÓDULO', 'TIEMPO', 'TARIFA', 'TOTAL'],
+        editableFields: ['TIEMPO', 'TARIFA'],
+        excelTitle: 'PROYECTO POR CONSULTOR'
+    },
+    'cliente-soporte': {
+        name: 'Cliente Soporte (Cliente)',
+        icon: '<i class="fa-solid fa-headset"></i>',
+        tone: 'amber',
+        category: 'clientes',
+        badge: 'Entregable + Detalle',
+        description: 'Soportes y tareas brindados a un cliente específico con tabla resumen y bitácora de actividades',
+        audience: '<i class="fa-solid fa-building"></i> Clientes',
+        filters: ['client', 'support', 'time'],
+        structure: ['SOPORTE', 'ORIGEN', 'MÓDULO', 'TIEMPO', 'TARIFA', 'TOTAL'],
+        editableFields: ['TIEMPO', 'TARIFA'],
+        excelTitle: 'REPORTE DE SOPORTE A CLIENTE'
     },
     'proyecto-cliente': {
         name: 'Proyecto (Cliente)',
         icon: '<i class="fa-solid fa-building"></i>',
-        description: 'Proyectos de un cliente específico con vista simplificada para presentación externa',
+        tone: 'amber',
+        category: 'clientes',
+        badge: 'Entregable + Detalle',
+        description: 'Proyectos de un cliente específico con presentación ejecutiva para validación externa',
         audience: '<i class="fa-solid fa-building"></i> Clientes',
         filters: ['client', 'project', 'time'],
-        structure: ['ORIGEN', 'MÓDULO', 'TIEMPO', 'TARIFA', 'TOTAL'],  // ✅ MODIFICADO
-        editableFields: ['TIEMPO', 'TARIFA'],  // ✅ MODIFICADO
-        excelTitle: 'Proyecto: [Nombre]'
-    },
-    'proyecto-consultor': {
-        name: 'Proyecto (Consultor)',
-        icon: '<i class="fa-solid fa-user"></i>',
-        description: 'Proyectos asignados a un consultor específico para seguimiento personal',
-        audience: '<i class="fa-solid fa-user"></i> Consultores',
-        filters: ['consultant', 'project', 'time'],
-        structure: ['ID EMPRESA', 'CONSULTOR', 'ORIGEN', 'MÓDULO', 'TIEMPO', 'TARIFA', 'TOTAL'],  // ✅ MODIFICADO
-        editableFields: ['TIEMPO', 'TARIFA'],  // ✅ MODIFICADO
-        excelTitle: 'Proyecto: [Nombre]'
+        structure: ['ORIGEN', 'MÓDULO', 'TIEMPO', 'TARIFA', 'TOTAL'],
+        editableFields: ['TIEMPO', 'TARIFA'],
+        excelTitle: 'REPORTE DE PROYECTO A CLIENTE'
     },
     'reporte-actividades': {
         name: 'Reporte de Actividades',
         icon: '<i class="fa-solid fa-file-lines"></i>',
-        description: 'Reporte semanal de actividades con formato corporativo (2 hojas: Reporte + Detalle)',
-        audience: '<i class="fa-solid fa-users"></i> Consultores y Administradores',
+        tone: 'blue',
+        category: 'clientes',
+        badge: 'Semanal o Por Rango',
+        description: 'Formato oficial con firmas (2 hojas: Reporte + Detalle) por semana de consultor o por rango de fechas / cliente',
+        audience: '<i class="fa-solid fa-users"></i> Consultores y Clientes',
         filters: ['consultant', 'timesheetWeek'],
         structure: ['CLIENTE', 'MÓDULO', 'TICKET', 'FECHA', 'ACTIVIDAD', 'DIAS', 'HORAS', 'LIDER'],
         editableFields: [],
@@ -6305,25 +6344,75 @@ function initializeReportSelector() {
         console.error('❌ No se encontró el elemento reportGrid');
         return;
     }
-    
-    // Solo re-renderizar la rejilla si está vacía
-    if (reportGrid.children.length === 0) {
-        reportGrid.innerHTML = '';
-        Object.entries(ARVIC_REPORTS).forEach(([key, report]) => {
+
+    const selectorContainer = document.getElementById('reportSelectorContainer');
+    const legacyTitle = selectorContainer?.querySelector(':scope > h3');
+    if (legacyTitle) legacyTitle.style.display = 'none';
+
+    const allReps = Object.values(currentData?.reports || {});
+    const approvedCount = allReps.filter(r => r.status === 'Aprobado').length;
+    const approvedHours = allReps.filter(r => r.status === 'Aprobado').reduce((s, r) => s + (Number(r.hours) || 0), 0);
+    const pendingCount = allReps.filter(r => r.status === 'Pendiente' || r.status === 'Validado' || r.status === 'Resubmitted').length;
+
+    const categories = [
+        { id: 'control', label: 'Seguimiento Operativo, Bolsa y Tickets', color: '#7c3aed' },
+        { id: 'pagos', label: 'Pagos a Consultores', color: '#059669' },
+        { id: 'clientes', label: 'Entregables para Clientes', color: '#0284c7' }
+    ];
+
+    reportGrid.classList.add('report-grid-categorized');
+    reportGrid.innerHTML = `
+        <div class="report-selector-hero">
+            <div>
+                <h3><i class="fa-solid fa-chart-column" style="color:#38bdf8;"></i> Centro de Reportes Corporativos ARVIC</h3>
+                <p>Exporta en Excel corporativo con formato y hoja de detalle por actividad/ticket, o en PDF institucional.</p>
+            </div>
+            <div class="report-hero-stats">
+                <span class="report-hero-pill"><i class="fa-solid fa-circle-check" style="color:#34d399;"></i> ${approvedCount} aprobados (${approvedHours.toFixed(1)} hrs)</span>
+                <span class="report-hero-pill"><i class="fa-solid fa-clock" style="color:#fbbf24;"></i> ${pendingCount} en revisión</span>
+            </div>
+        </div>
+    `;
+
+    categories.forEach(cat => {
+        const items = Object.entries(ARVIC_REPORTS).filter(([, rep]) => rep.category === cat.id);
+        if (items.length === 0) return;
+
+        const block = document.createElement('div');
+        block.className = 'report-category-block';
+        block.innerHTML = `
+            <div class="report-category-header">
+                <span class="report-category-dot" style="background:${cat.color};"></span>
+                <span>${cat.label}</span>
+            </div>
+        `;
+
+        const grid = document.createElement('div');
+        grid.className = 'report-category-grid';
+
+        items.forEach(([key, report]) => {
             const reportOption = document.createElement('div');
-            reportOption.className = 'report-option';
+            reportOption.className = 'report-option report-card-v2';
             reportOption.dataset.report = key;
             reportOption.innerHTML = `
-                <div class="report-icon">${report.icon}</div>
+                <div class="report-card-v2-top">
+                    <div class="report-card-v2-icon tone-${report.tone || 'blue'}">${report.icon}</div>
+                    ${report.badge ? `<span class="report-card-v2-badge ${report.isNew ? 'is-new' : ''}">${report.badge}</span>` : ''}
+                </div>
                 <div class="report-name">${report.name}</div>
                 <div class="report-description">${report.description}</div>
-                <div class="report-audience">${report.audience}</div>
+                <div class="report-card-v2-footer">
+                    <span>${report.audience}</span>
+                    <span class="report-card-v2-arrow">Configurar <i class="fa-solid fa-arrow-right"></i></span>
+                </div>
             `;
-            
             reportOption.addEventListener('click', () => selectNewReportType(key));
-            reportGrid.appendChild(reportOption);
+            grid.appendChild(reportOption);
         });
-    }
+
+        block.appendChild(grid);
+        reportGrid.appendChild(block);
+    });
 
     // SI YA HAY UN REPORTE SELECCIONADO EN CURSO, PRESERVAR LA VISTA Y RETORNAR
     if (currentReportType) {
@@ -6354,19 +6443,419 @@ function initializeReportSelector() {
     console.log('✅ Selector de reportes inicializado');
 }
 
+let _ticketsConsolidadoData = null;
+
+function generateTicketsConsolidadoConfig(configPanel, report) {
+    const companies = Object.values(currentData?.companies || {})
+        .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+    const companyOpts = '<option value="all">Todas las Empresas</option>' +
+        companies.map(c => `<option value="${escapeAdminHtml(c.companyId)}">${escapeAdminHtml(c.name)}</option>`).join('');
+
+    configPanel.innerHTML = `
+        <div class="config-header" style="display:flex; align-items:center; gap:15px; margin-bottom:20px; text-align:left;">
+            <button class="btn btn-secondary back-to-selector-btn" onclick="backToReportSelector()" style="padding:8px 14px; display:inline-flex; align-items:center; gap:8px; font-weight:600; cursor:pointer; border:1.5px solid #d1d5db; background:white; color:#374151; border-radius:8px;">
+                <i class="fa-solid fa-arrow-left"></i> Retroceder
+            </button>
+            <div>
+                <div class="config-title" style="margin:0; display:flex; align-items:center; gap:8px; text-align:left;">${report.icon} ${report.name}</div>
+                <div class="config-subtitle" style="margin:4px 0 0 0; text-align:left;">${report.description}</div>
+            </div>
+        </div>
+
+        <div class="warning-message">
+            <strong><i class="fa-solid fa-layer-group"></i> Excel Corporativo de 2 Hojas:</strong>
+            Hoja 1: Resumen consolidado por Ticket (horas, consultores, costos, cobros y margen) ·
+            Hoja 2: Bitácora detallada por fecha, consultor y actividad.
+        </div>
+
+        <div class="config-form">
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="tkRepCompany">Empresa / Cliente:</label>
+                    <select id="tkRepCompany" onchange="updateTicketsReportServicesByCompany()">
+                        ${companyOpts}
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="tkRepService">Soporte / Proyecto:</label>
+                    <select id="tkRepService">
+                        <option value="all">Todos los Servicios</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="tkRepPeriod">Periodo de Tiempo:</label>
+                    <select id="tkRepPeriod" onchange="handleTicketsReportPeriodChange()">
+                        <option value="all" selected>Todas las Fechas</option>
+                        <option value="current-month">Mes Actual</option>
+                        <option value="q1">1ª Quincena (1 al 15)</option>
+                        <option value="q2">2ª Quincena (16 a fin de mes)</option>
+                        <option value="prev-month">Mes Anterior</option>
+                        <option value="week">Últimos 7 días</option>
+                        <option value="month">Últimos 30 días</option>
+                        <option value="custom">Rango Personalizado</option>
+                    </select>
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="tkRepTicketStatus">Estado del Ticket:</label>
+                    <select id="tkRepTicketStatus">
+                        <option value="all" selected>Todos (Abiertos y Cerrados)</option>
+                        <option value="active">Solo Abiertos (Pendiente / En Proceso)</option>
+                        <option value="Pendiente">Solo Pendiente</option>
+                        <option value="En Proceso">Solo En Proceso</option>
+                        <option value="Cerrado">Solo Cerrado</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="tkRepHoursStatus">Horas a Incluir:</label>
+                    <select id="tkRepHoursStatus">
+                        <option value="all_active" selected>Todas las enviadas (Aprobadas + Validado + Pendiente)</option>
+                        <option value="approved">Solo Horas Aprobadas (para facturación)</option>
+                        <option value="approved_validated">Aprobadas + Validado por PM</option>
+                    </select>
+                </div>
+            </div>
+            <div class="form-row" id="tkRepCustomDates" style="display:none;">
+                <div class="form-group">
+                    <label for="tkRepStartDate">Fecha Inicio:</label>
+                    <input type="date" id="tkRepStartDate">
+                </div>
+                <div class="form-group">
+                    <label for="tkRepEndDate">Fecha Fin:</label>
+                    <input type="date" id="tkRepEndDate">
+                </div>
+            </div>
+
+            <div class="actions-row">
+                <button class="btn btn-primary" onclick="previewTicketsConsolidadoReport()" id="tkRepPreviewBtn">
+                    <i class="fa-solid fa-magnifying-glass-chart"></i> Generar Vista Previa
+                </button>
+                <button class="btn btn-primary" onclick="exportTicketsConsolidadoExcel()" id="tkRepExcelBtn" disabled style="background:#0f766e; border-color:#0f766e;">
+                    <i class="fa-solid fa-file-excel"></i> Descargar Excel Corporativo (2 Hojas)
+                </button>
+                <button class="btn btn-info" onclick="exportTicketsConsolidadoPDF()" id="tkRepPdfBtn" disabled>
+                    <i class="fa-solid fa-file-pdf"></i> Exportar PDF
+                </button>
+            </div>
+        </div>
+    `;
+
+    configPanel.style.display = 'block';
+    updateTicketsReportServicesByCompany();
+}
+
+function updateTicketsReportServicesByCompany() {
+    const companyId = document.getElementById('tkRepCompany')?.value || 'all';
+    const svcSelect = document.getElementById('tkRepService');
+    if (!svcSelect) return;
+
+    const supports = Object.values(currentData?.supports || {})
+        .filter(s => companyId === 'all' || s.companyId === companyId);
+    const projects = Object.values(currentData?.projects || {})
+        .filter(p => companyId === 'all' || p.companyId === companyId);
+
+    let html = '<option value="all">Todos los Servicios</option>';
+    if (supports.length > 0) {
+        html += '<optgroup label="Soportes">' +
+            supports.map(s => `<option value="sup:${escapeAdminHtml(s.supportId)}">${escapeAdminHtml(s.name)}</option>`).join('') +
+            '</optgroup>';
+    }
+    if (projects.length > 0) {
+        html += '<optgroup label="Proyectos">' +
+            projects.map(p => `<option value="prj:${escapeAdminHtml(p.projectId)}">${escapeAdminHtml(p.name)}</option>`).join('') +
+            '</optgroup>';
+    }
+    svcSelect.innerHTML = html;
+}
+
+function handleTicketsReportPeriodChange() {
+    const val = document.getElementById('tkRepPeriod')?.value || 'all';
+    const wrap = document.getElementById('tkRepCustomDates');
+    if (wrap) wrap.style.display = val === 'custom' ? 'flex' : 'none';
+}
+
+async function previewTicketsConsolidadoReport() {
+    const previewPanel = document.getElementById('reportPreviewPanel');
+    if (!previewPanel) return;
+
+    const companyId = document.getElementById('tkRepCompany')?.value || 'all';
+    const supportId = document.getElementById('tkRepService')?.value || 'all';
+    const ticketStatus = document.getElementById('tkRepTicketStatus')?.value || 'all';
+    const reportStatus = document.getElementById('tkRepHoursStatus')?.value || 'all_active';
+    const periodKey = document.getElementById('tkRepPeriod')?.value || 'all';
+    const bounds = periodKey !== 'all'
+        ? resolveQuickPeriodBounds(periodKey, document.getElementById('tkRepStartDate')?.value || '', document.getElementById('tkRepEndDate')?.value || '')
+        : null;
+
+    if (periodKey === 'custom' && !bounds) {
+        window.NotificationUtils.warning('Selecciona fecha de inicio y fecha fin para el rango personalizado.');
+        return;
+    }
+
+    previewPanel.style.display = 'block';
+    previewPanel.innerHTML = '<div style="text-align:center; padding:40px; color:#64748b;"><i class="fa-solid fa-spinner fa-spin" style="font-size:1.6rem; color:#0284c7;"></i><p style="margin-top:10px;">Generando consolidado de tickets...</p></div>';
+
+    const res = await window.PortalDB.getTicketsReportSummary({
+        companyId,
+        supportId,
+        ticketStatus,
+        reportStatus,
+        startDate: bounds ? bounds.startISO : '',
+        endDate: bounds ? bounds.endISO : ''
+    });
+
+    if (!res || !res.success) {
+        previewPanel.innerHTML = `<div class="empty-preview"><strong>Error:</strong> ${escapeAdminHtml(res?.message || 'No se pudo consultar el reporte')}</div>`;
+        return;
+    }
+
+    const companyLabel = document.getElementById('tkRepCompany')?.selectedOptions?.[0]?.text || 'Todas las Empresas';
+    const serviceLabel = document.getElementById('tkRepService')?.selectedOptions?.[0]?.text || 'Todos los Servicios';
+    const periodLabel = bounds ? bounds.label : 'Todas las fechas';
+
+    _ticketsConsolidadoData = {
+        ...res,
+        filters: { companyLabel, serviceLabel, periodLabel, ticketStatus, reportStatus }
+    };
+
+    const excelBtn = document.getElementById('tkRepExcelBtn');
+    const pdfBtn = document.getElementById('tkRepPdfBtn');
+    const hasRows = Array.isArray(res.tickets) && res.tickets.length > 0;
+    if (excelBtn) excelBtn.disabled = !hasRows;
+    if (pdfBtn) pdfBtn.disabled = !hasRows;
+
+    if (!hasRows) {
+        showEmptyPreview(previewPanel, ARVIC_REPORTS['consolidado-tickets']);
+        return;
+    }
+
+    renderTicketsConsolidadoPreview();
+    previewPanel.scrollIntoView({ behavior: 'smooth' });
+    window.NotificationUtils.success(`Consolidado generado: ${res.tickets.length} ticket(s)`);
+}
+
+function renderTicketsConsolidadoPreview() {
+    const previewPanel = document.getElementById('reportPreviewPanel');
+    if (!previewPanel || !_ticketsConsolidadoData) return;
+
+    const { kpis, tickets, hideFinancials, filters } = _ticketsConsolidadoData;
+    const fmtMoney = (v) => `$${Number(v || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+    const rowsHtml = tickets.map(t => {
+        const safeCode = escapeAdminHtml(String(t.ticketCode || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+        const stStyle = t.status === 'Cerrado'
+            ? 'background:#dcfce7; color:#15803d;'
+            : (t.status === 'En Proceso' ? 'background:#dbeafe; color:#1d4ed8;' : 'background:#fef3c7; color:#b45309;');
+        return `
+            <tr style="cursor:pointer;" onclick="openTicketBreakdownModal('${safeCode}')" title="Clic para ver desglose detallado por consultor y fecha">
+                <td>
+                    <code style="background:#e0f2fe; color:#0369a1; padding:3px 8px; border-radius:6px; font-weight:700; font-size:0.83rem;">${escapeAdminHtml(t.ticketCode)}</code>
+                </td>
+                <td style="max-width:260px;">
+                    <div style="font-weight:600; font-size:0.84rem;">${escapeAdminHtml(t.title || '—')}</div>
+                    <span style="${stStyle} padding:1px 7px; border-radius:999px; font-size:0.7rem; font-weight:700; display:inline-block; margin-top:3px;">${escapeAdminHtml(t.status)}</span>
+                    <span style="font-size:0.72rem; color:#64748b; margin-left:6px;">Prioridad: ${escapeAdminHtml(t.priority)}</span>
+                </td>
+                <td style="font-size:0.82rem;">
+                    <div style="font-weight:600;">${escapeAdminHtml(t.companyName || 'General')}</div>
+                    ${t.serviceName ? `<div style="color:#64748b; font-size:0.76rem;">${escapeAdminHtml(t.serviceName)}</div>` : ''}
+                </td>
+                <td style="font-size:0.8rem;">${escapeAdminHtml(t.consultantNames)}</td>
+                <td style="text-align:center; font-weight:600;">${t.activitiesCount}</td>
+                <td style="text-align:right; font-weight:800; color:#0284c7;">${Number(t.totalHours).toFixed(1)} h</td>
+                ${hideFinancials ? '' : `
+                    <td style="text-align:right; font-size:0.83rem;">${fmtMoney(t.consultantCost)}</td>
+                    <td style="text-align:right; font-size:0.83rem; font-weight:700;">${fmtMoney(t.clientAmount)}</td>
+                    <td style="text-align:right; font-size:0.83rem; font-weight:700; color:${Number(t.margin) >= 0 ? '#16a34a' : '#dc2626'};">${fmtMoney(t.margin)}</td>
+                `}
+            </tr>
+        `;
+    }).join('');
+
+    previewPanel.innerHTML = `
+        <div class="preview-header">
+            <div class="preview-title"><i class="fa-solid fa-ticket"></i> Consolidado por Tickets / Requerimientos</div>
+            <div class="preview-info">${escapeAdminHtml(filters.companyLabel)} · ${escapeAdminHtml(filters.periodLabel)}</div>
+        </div>
+
+        <div class="report-preview-kpis">
+            <div class="report-kpi-card">
+                <div class="report-kpi-label">Tickets (${kpis.ticketsWithHours} con horas)</div>
+                <div class="report-kpi-value">${kpis.totalTickets}</div>
+            </div>
+            <div class="report-kpi-card">
+                <div class="report-kpi-label">Horas Acumuladas</div>
+                <div class="report-kpi-value accent-blue">${Number(kpis.totalHours).toFixed(1)} <span style="font-size:0.8rem; font-weight:600;">hrs</span></div>
+            </div>
+            <div class="report-kpi-card">
+                <div class="report-kpi-label">Actividades / Consultores</div>
+                <div class="report-kpi-value">${kpis.totalActivities} <span style="font-size:0.78rem; color:#64748b; font-weight:600;">(${kpis.totalConsultants} cons.)</span></div>
+            </div>
+            ${hideFinancials ? '' : `
+                <div class="report-kpi-card">
+                    <div class="report-kpi-label">Cobro Cliente</div>
+                    <div class="report-kpi-value accent-green">${fmtMoney(kpis.totalClientAmount)}</div>
+                </div>
+                <div class="report-kpi-card">
+                    <div class="report-kpi-label">Margen Bruto</div>
+                    <div class="report-kpi-value accent-amber">${fmtMoney(kpis.totalMargin)}</div>
+                </div>
+            `}
+        </div>
+
+        <div style="font-size:0.82rem; color:#64748b; margin-bottom:10px;">
+            <i class="fa-solid fa-circle-info" style="color:#0284c7;"></i> Haz clic en cualquier fila de ticket para abrir su desglose interactivo por consultor, fecha y evidencia.
+        </div>
+
+        <div style="overflow-x:auto;">
+            <table class="preview-table">
+                <thead>
+                    <tr>
+                        <th>TICKET</th>
+                        <th>DESCRIPCIÓN / ESTADO</th>
+                        <th>EMPRESA / SERVICIO</th>
+                        <th>CONSULTORES</th>
+                        <th style="text-align:center;">ACT.</th>
+                        <th style="text-align:right;">HORAS</th>
+                        ${hideFinancials ? '' : '<th style="text-align:right;">COSTO CONS.</th><th style="text-align:right;">COBRO CLIENTE</th><th style="text-align:right;">MARGEN</th>'}
+                    </tr>
+                </thead>
+                <tbody>
+                    ${rowsHtml}
+                    <tr class="total-row" style="font-weight:800; background:#fef3c7;">
+                        <td colspan="4">TOTALES (${kpis.totalTickets} tickets)</td>
+                        <td style="text-align:center;">${kpis.totalActivities}</td>
+                        <td style="text-align:right;">${Number(kpis.totalHours).toFixed(1)} h</td>
+                        ${hideFinancials ? '' : `
+                            <td style="text-align:right;">${fmtMoney(kpis.totalConsultantCost)}</td>
+                            <td style="text-align:right;">${fmtMoney(kpis.totalClientAmount)}</td>
+                            <td style="text-align:right;">${fmtMoney(kpis.totalMargin)}</td>
+                        `}
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div class="actions-row" style="margin-top:16px;">
+            <button class="btn btn-primary" onclick="exportTicketsConsolidadoExcel()" style="background:#0f766e; border-color:#0f766e;">
+                <i class="fa-solid fa-file-excel"></i> Descargar Excel Corporativo (2 Hojas)
+            </button>
+            <button class="btn btn-info" onclick="exportTicketsConsolidadoPDF()">
+                <i class="fa-solid fa-file-pdf"></i> Exportar PDF Corporativo
+            </button>
+        </div>
+    `;
+}
+
+async function exportTicketsConsolidadoExcel() {
+    if (!_ticketsConsolidadoData || !_ticketsConsolidadoData.tickets?.length) {
+        window.NotificationUtils.warning('Genera primero la vista previa del reporte de tickets.');
+        return;
+    }
+
+    const { kpis, tickets, activities, hideFinancials, filters } = _ticketsConsolidadoData;
+    const today = new Date().toISOString().split('T')[0];
+    const fileName = `Consolidado_Tickets_ARVIC_${today}.xlsx`;
+
+    const columns = [
+        { key: 'ticketCode', header: 'TICKET', width: 16, align: 'center' },
+        { key: 'title', header: 'DESCRIPCIÓN', width: 34 },
+        { key: 'companyName', header: 'EMPRESA', width: 22 },
+        { key: 'serviceName', header: 'SERVICIO', width: 22 },
+        { key: 'priority', header: 'PRIORIDAD', width: 12, align: 'center' },
+        { key: 'status', header: 'ESTADO', width: 14, align: 'center' },
+        { key: 'consultantNames', header: 'CONSULTORES', width: 26 },
+        { key: 'activitiesCount', header: 'ACTIVIDADES', width: 13, type: 'number', numFmt: '0' },
+        { key: 'totalHours', header: 'HORAS ACUM.', width: 14, type: 'number', numFmt: '0.00' }
+    ];
+    if (!hideFinancials) {
+        columns.push(
+            { key: 'consultantCost', header: 'COSTO CONSULTOR', width: 18, type: 'currency' },
+            { key: 'clientAmount', header: 'COBRO CLIENTE', width: 18, type: 'currency' },
+            { key: 'margin', header: 'MARGEN', width: 16, type: 'currency' }
+        );
+    }
+
+    const totalsRow = {
+        ticketCode: 'TOTALES',
+        title: `${kpis.totalTickets} ticket(s)`,
+        activitiesCount: kpis.totalActivities,
+        totalHours: kpis.totalHours
+    };
+    if (!hideFinancials) {
+        totalsRow.consultantCost = kpis.totalConsultantCost;
+        totalsRow.clientAmount = kpis.totalClientAmount;
+        totalsRow.margin = kpis.totalMargin;
+    }
+
+    window.NotificationUtils.info('Generando Excel corporativo de 2 hojas...', 2000);
+    const res = await window.PortalDB.exportCorporateReportExcel({
+        reportType: 'consolidado-tickets',
+        title: 'CONSOLIDADO POR TICKETS Y REQUERIMIENTOS',
+        subtitle: `${filters.companyLabel} — ${filters.periodLabel}`,
+        sheetName: 'Resumen por Ticket',
+        fileName,
+        metadata: [
+            { label: 'Empresa', value: filters.companyLabel },
+            { label: 'Servicio', value: filters.serviceLabel },
+            { label: 'Período', value: filters.periodLabel },
+            { label: 'Total Tickets', value: `${kpis.totalTickets} (${kpis.totalHours} hrs)` }
+        ],
+        columns,
+        rows: tickets,
+        totalsRow,
+        detailRows: activities
+    });
+
+    if (res && res.success) {
+        window.NotificationUtils.success(`Excel corporativo generado: ${fileName}`);
+        saveToReportHistory(fileName, 'consolidado-tickets', kpis.totalHours, hideFinancials ? 0 : kpis.totalClientAmount, tickets.length, filters.periodLabel);
+    } else {
+        window.NotificationUtils.error(res?.message || 'No se pudo generar el Excel corporativo');
+    }
+}
+
+async function exportTicketsConsolidadoPDF() {
+    if (!_ticketsConsolidadoData || !_ticketsConsolidadoData.tickets?.length) {
+        window.NotificationUtils.warning('Genera primero la vista previa del reporte de tickets.');
+        return;
+    }
+    if (window.arvicPDFExporter && typeof window.arvicPDFExporter.exportTicketsSummaryPDF === 'function') {
+        await window.arvicPDFExporter.exportTicketsSummaryPDF(_ticketsConsolidadoData);
+    } else {
+        window.NotificationUtils.error('El exportador PDF de tickets no está disponible.');
+    }
+}
+
+window.updateTicketsReportServicesByCompany = updateTicketsReportServicesByCompany;
+window.handleTicketsReportPeriodChange = handleTicketsReportPeriodChange;
+window.previewTicketsConsolidadoReport = previewTicketsConsolidadoReport;
+window.exportTicketsConsolidadoExcel = exportTicketsConsolidadoExcel;
+window.exportTicketsConsolidadoPDF = exportTicketsConsolidadoPDF;
+
 /**
- * Configuración especial para Reporte de Actividades (desde Timesheets)
+ * Configuración especial para Reporte de Actividades (Modo Semanal por Consultor O Rango/Cliente)
  */
 function generateActivityReportConfig(configPanel, report) {
-    // Build consultor options
     let consultorOptions = '<option value="">Seleccionar consultor...</option>';
+    let consultorAllOptions = '<option value="all">Todos los Consultores</option>';
     if (currentData.users) {
-        Object.values(currentData.users).forEach(user => {
-            if (user.role === 'consultor' && user.isActive !== false) {
-                consultorOptions += `<option value="${user.userId}">${user.name} (${user.userId})</option>`;
-            }
-        });
+        Object.values(currentData.users)
+            .filter(u => u.role === 'consultor' && u.isActive !== false)
+            .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')))
+            .forEach(user => {
+                const opt = `<option value="${escapeAdminHtml(user.userId)}">${escapeAdminHtml(user.name)} (${escapeAdminHtml(user.userId)})</option>`;
+                consultorOptions += opt;
+                consultorAllOptions += opt;
+            });
     }
+
+    const companyOptions = '<option value="all">Todas las Empresas</option>' +
+        Object.values(currentData?.companies || {})
+            .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')))
+            .map(c => `<option value="${escapeAdminHtml(c.companyId)}">${escapeAdminHtml(c.name)}</option>`)
+            .join('');
 
     configPanel.innerHTML = `
         <div class="config-header" style="display: flex; align-items: center; gap: 15px; margin-bottom: 20px; text-align: left;">
@@ -6381,11 +6870,20 @@ function generateActivityReportConfig(configPanel, report) {
 
         <div class="warning-message">
             <strong>Estructura del Reporte:</strong> ${report.structure.join(' | ')}<br>
-            <strong>Formato:</strong> 2 hojas — Hoja 1: Tabla de actividades con totales y firmas | Hoja 2: Detalle de actividades realizadas
+            <strong>Formato:</strong> 2 hojas — Hoja 1: Tabla oficial con totales y firmas | Hoja 2: Detalle de actividades realizadas y evidencias
+        </div>
+
+        <div style="display:flex; gap:8px; margin-bottom:16px; flex-wrap:wrap;">
+            <button type="button" id="arModeWeekBtn" class="btn btn-primary" onclick="switchActivityReportMode('week')" style="font-size:0.84rem; padding:8px 14px;">
+                <i class="fa-solid fa-calendar-week"></i> Por Semana (Timesheet)
+            </button>
+            <button type="button" id="arModeRangeBtn" class="btn btn-secondary" onclick="switchActivityReportMode('range')" style="font-size:0.84rem; padding:8px 14px;">
+                <i class="fa-solid fa-calendar-days"></i> Por Rango / Quincena / Cliente
+            </button>
         </div>
 
         <div class="config-form">
-            <div class="form-row">
+            <div id="arWeekModeFields" class="form-row">
                 <div class="form-group">
                     <label for="arConsultantFilter">Seleccionar Consultor: <span style="color: red;">*</span></label>
                     <select id="arConsultantFilter" required onchange="loadTimesheetWeeksForConsultor()">
@@ -6399,6 +6897,44 @@ function generateActivityReportConfig(configPanel, report) {
                     </select>
                 </div>
             </div>
+
+            <div id="arRangeModeFields" style="display:none;">
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="arRangeClient">Empresa / Cliente:</label>
+                        <select id="arRangeClient" onchange="validateActivityReportFilters()">
+                            ${companyOptions}
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="arRangeConsultant">Consultor:</label>
+                        <select id="arRangeConsultant" onchange="validateActivityReportFilters()">
+                            ${consultorAllOptions}
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="arRangePeriod">Período:</label>
+                        <select id="arRangePeriod" onchange="handleArRangePeriodChange()">
+                            <option value="current-month" selected>Mes Actual</option>
+                            <option value="q1">1ª Quincena (1 al 15)</option>
+                            <option value="q2">2ª Quincena (16 a fin de mes)</option>
+                            <option value="prev-month">Mes Anterior</option>
+                            <option value="week">Últimos 7 días</option>
+                            <option value="custom">Rango Personalizado</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-row" id="arRangeCustomDates" style="display:none;">
+                    <div class="form-group">
+                        <label for="arRangeStart">Fecha Inicio:</label>
+                        <input type="date" id="arRangeStart" onchange="validateActivityReportFilters()">
+                    </div>
+                    <div class="form-group">
+                        <label for="arRangeEnd">Fecha Fin:</label>
+                        <input type="date" id="arRangeEnd" onchange="validateActivityReportFilters()">
+                    </div>
+                </div>
+            </div>
             
             <div class="actions-row">
                 <button class="btn btn-secondary" onclick="resetActivityReportFilters()">
@@ -6407,6 +6943,9 @@ function generateActivityReportConfig(configPanel, report) {
                 <button class="btn btn-primary" onclick="previewActivityReport()" id="arPreviewBtn" disabled>
                     <i class="fa-solid fa-eye"></i> Vista Previa
                 </button>
+                <button class="btn btn-primary" onclick="downloadActivityReportExcel()" id="arExcelBtn" disabled style="background:#0f766e; border-color:#0f766e;">
+                    <i class="fa-solid fa-file-excel"></i> Descargar Excel
+                </button>
                 <button class="btn btn-info" onclick="downloadActivityReportPDF()" id="arPDFBtn" disabled>
                     <i class="fa-solid fa-file-pdf"></i> Descargar PDF
                 </button>
@@ -6414,8 +6953,31 @@ function generateActivityReportConfig(configPanel, report) {
         </div>
     `;
     
+    window._activityReportMode = 'week';
     configPanel.style.display = 'block';
 }
+
+function switchActivityReportMode(mode) {
+    window._activityReportMode = mode;
+    const weekFields = document.getElementById('arWeekModeFields');
+    const rangeFields = document.getElementById('arRangeModeFields');
+    const weekBtn = document.getElementById('arModeWeekBtn');
+    const rangeBtn = document.getElementById('arModeRangeBtn');
+    if (weekFields) weekFields.style.display = mode === 'week' ? '' : 'none';
+    if (rangeFields) rangeFields.style.display = mode === 'range' ? 'block' : 'none';
+    if (weekBtn) { weekBtn.className = mode === 'week' ? 'btn btn-primary' : 'btn btn-secondary'; }
+    if (rangeBtn) { rangeBtn.className = mode === 'range' ? 'btn btn-primary' : 'btn btn-secondary'; }
+    validateActivityReportFilters();
+}
+
+function handleArRangePeriodChange() {
+    const val = document.getElementById('arRangePeriod')?.value;
+    const wrap = document.getElementById('arRangeCustomDates');
+    if (wrap) wrap.style.display = val === 'custom' ? 'flex' : 'none';
+    validateActivityReportFilters();
+}
+window.switchActivityReportMode = switchActivityReportMode;
+window.handleArRangePeriodChange = handleArRangePeriodChange;
 
 /**
  * Cargar semanas de timesheets disponibles para el consultor seleccionado
@@ -6464,15 +7026,45 @@ function loadTimesheetWeeksForConsultor() {
  * Validar que los filtros requeridos estén completos
  */
 function validateActivityReportFilters() {
-    const consultorId = document.getElementById('arConsultantFilter')?.value;
-    const timesheetId = document.getElementById('arTimesheetWeekFilter')?.value;
-    const isValid = consultorId && timesheetId;
+    const mode = window._activityReportMode || 'week';
+    let isValid = false;
+
+    if (mode === 'range') {
+        const periodKey = document.getElementById('arRangePeriod')?.value || 'current-month';
+        if (periodKey === 'custom') {
+            isValid = Boolean(document.getElementById('arRangeStart')?.value && document.getElementById('arRangeEnd')?.value);
+        } else {
+            isValid = true;
+        }
+    } else {
+        const consultorId = document.getElementById('arConsultantFilter')?.value;
+        const timesheetId = document.getElementById('arTimesheetWeekFilter')?.value;
+        isValid = Boolean(consultorId && timesheetId);
+    }
     
     const previewBtn = document.getElementById('arPreviewBtn');
+    const excelBtn = document.getElementById('arExcelBtn');
     const pdfBtn = document.getElementById('arPDFBtn');
     
     if (previewBtn) previewBtn.disabled = !isValid;
+    if (excelBtn) excelBtn.disabled = !isValid;
     if (pdfBtn) pdfBtn.disabled = !isValid;
+}
+
+function getActivityRangeOptions() {
+    const periodKey = document.getElementById('arRangePeriod')?.value || 'current-month';
+    const bounds = resolveQuickPeriodBounds(
+        periodKey,
+        document.getElementById('arRangeStart')?.value || '',
+        document.getElementById('arRangeEnd')?.value || ''
+    );
+    return {
+        companyId: document.getElementById('arRangeClient')?.value || 'all',
+        consultantId: document.getElementById('arRangeConsultant')?.value || 'all',
+        startDate: bounds ? bounds.startISO : '',
+        endDate: bounds ? bounds.endISO : '',
+        periodLabel: bounds ? bounds.label : 'Todas las fechas'
+    };
 }
 
 /**
@@ -6481,11 +7073,15 @@ function validateActivityReportFilters() {
 function resetActivityReportFilters() {
     const consultorSel = document.getElementById('arConsultantFilter');
     const weekSel = document.getElementById('arTimesheetWeekFilter');
-    
     if (consultorSel) consultorSel.value = '';
-    if (weekSel) {
-        weekSel.innerHTML = '<option value="">Seleccionar consultor primero...</option>';
-    }
+    if (weekSel) weekSel.innerHTML = '<option value="">Seleccionar consultor primero...</option>';
+    const rClient = document.getElementById('arRangeClient');
+    const rCons = document.getElementById('arRangeConsultant');
+    const rPer = document.getElementById('arRangePeriod');
+    if (rClient) rClient.value = 'all';
+    if (rCons) rCons.value = 'all';
+    if (rPer) rPer.value = 'current-month';
+    handleArRangePeriodChange();
     validateActivityReportFilters();
 }
 
@@ -6493,34 +7089,61 @@ function resetActivityReportFilters() {
  * Abrir vista previa del reporte de actividades
  */
 async function previewActivityReport() {
+    if (!window.activityReportGen) {
+        window.NotificationUtils.error('El generador de reportes de actividades no está disponible');
+        return;
+    }
+    if (window._activityReportMode === 'range') {
+        await window.activityReportGen.openPreviewRange(getActivityRangeOptions());
+        return;
+    }
     const timesheetId = document.getElementById('arTimesheetWeekFilter')?.value;
     if (!timesheetId) {
         window.NotificationUtils.warning('Seleccione un consultor y una semana');
         return;
     }
-    
-    if (window.activityReportGen) {
-        await window.activityReportGen.openPreview(timesheetId);
-    } else {
-        window.NotificationUtils.error('El generador de reportes de actividades no está disponible');
-    }
+    await window.activityReportGen.openPreview(timesheetId);
 }
+
+/**
+ * Descargar Excel del reporte de actividades
+ */
+async function downloadActivityReportExcel() {
+    if (!window.activityReportGen) {
+        window.NotificationUtils.error('El generador de reportes de actividades no está disponible');
+        return;
+    }
+    if (window._activityReportMode === 'range') {
+        await window.activityReportGen.exportExcelRange(getActivityRangeOptions());
+        return;
+    }
+    const timesheetId = document.getElementById('arTimesheetWeekFilter')?.value;
+    if (!timesheetId) {
+        window.NotificationUtils.warning('Seleccione un consultor y una semana');
+        return;
+    }
+    await window.activityReportGen.exportExcel(timesheetId);
+}
+window.downloadActivityReportExcel = downloadActivityReportExcel;
 
 /**
  * Descargar PDF del reporte de actividades
  */
 async function downloadActivityReportPDF() {
+    if (!window.activityReportGen) {
+        window.NotificationUtils.error('El generador de reportes de actividades no está disponible');
+        return;
+    }
+    if (window._activityReportMode === 'range') {
+        await window.activityReportGen.exportPDFRange(getActivityRangeOptions());
+        return;
+    }
     const timesheetId = document.getElementById('arTimesheetWeekFilter')?.value;
     if (!timesheetId) {
         window.NotificationUtils.warning('Seleccione un consultor y una semana');
         return;
     }
-    
-    if (window.activityReportGen) {
-        await window.activityReportGen.exportPDF(timesheetId);
-    } else {
-        window.NotificationUtils.error('El generador de reportes de actividades no está disponible');
-    }
+    await window.activityReportGen.exportPDF(timesheetId);
 }
 
 /**
@@ -6582,6 +7205,12 @@ function generateReportConfiguration(reportType) {
     
     console.log('Generando configuración para:', report.name);
     
+    // === CASO ESPECIAL: Consolidado por Tickets / Requerimientos ===
+    if (reportType === 'consolidado-tickets') {
+        generateTicketsConsolidadoConfig(configPanel, report);
+        return;
+    }
+
     // === CASO ESPECIAL: Reporte de Actividades ===
     if (reportType === 'reporte-actividades') {
         generateActivityReportConfig(configPanel, report);
@@ -6591,16 +7220,20 @@ function generateReportConfiguration(reportType) {
     // Generar filtros según el tipo de reporte
     let filtersHTML = '';
     
-    // Filtro de tiempo (común para la mayoría)
+    // Filtro de tiempo (con accesos rápidos quincenales y mensuales)
     if (report.filters.includes('time')) {
         filtersHTML += `
             <div class="form-group">
                 <label for="timeFilter">Periodo de Tiempo:</label>
                 <select id="timeFilter" onchange="handleTimeFilterChange()">
-                    <option value="week">Esta Semana</option>
-                    <option value="month">Este Mes</option>
+                    <option value="current-month">Mes Actual</option>
+                    <option value="q1">1ª Quincena (1 al 15)</option>
+                    <option value="q2">2ª Quincena (16 a fin de mes)</option>
+                    <option value="prev-month">Mes Anterior</option>
+                    <option value="week">Últimos 7 días</option>
+                    <option value="month">Últimos 30 días</option>
                     <option value="custom">Rango Personalizado</option>
-                    <option value="all">Todas las Fechas</option>
+                    <option value="all" selected>Todas las Fechas</option>
                 </select>
             </div>
         `;
@@ -7459,6 +8092,58 @@ console.log('Reportes aprobados DESPUÉS de filtro tiempo:', approvedReports.len
 /**
  * Aplicar filtro de tiempo a los reportes
  */
+function resolveQuickPeriodBounds(periodKey, customStartStr = '', customEndStr = '') {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = now.getMonth();
+    const toYMD = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+    switch (periodKey) {
+        case 'q1': {
+            const start = new Date(y, m, 1, 0, 0, 0, 0);
+            const end = new Date(y, m, 15, 23, 59, 59, 999);
+            return { start, end, startISO: toYMD(start), endISO: toYMD(end), label: `1ª Quincena (${toYMD(start)} al ${toYMD(end)})` };
+        }
+        case 'q2': {
+            const start = new Date(y, m, 16, 0, 0, 0, 0);
+            const end = new Date(y, m + 1, 0, 23, 59, 59, 999);
+            return { start, end, startISO: toYMD(start), endISO: toYMD(end), label: `2ª Quincena (${toYMD(start)} al ${toYMD(end)})` };
+        }
+        case 'current-month': {
+            const start = new Date(y, m, 1, 0, 0, 0, 0);
+            const end = new Date(y, m + 1, 0, 23, 59, 59, 999);
+            return { start, end, startISO: toYMD(start), endISO: toYMD(end), label: `Mes Actual (${toYMD(start)} al ${toYMD(end)})` };
+        }
+        case 'prev-month': {
+            const start = new Date(y, m - 1, 1, 0, 0, 0, 0);
+            const end = new Date(y, m, 0, 23, 59, 59, 999);
+            return { start, end, startISO: toYMD(start), endISO: toYMD(end), label: `Mes Anterior (${toYMD(start)} al ${toYMD(end)})` };
+        }
+        case 'week': {
+            const start = new Date(y, m, now.getDate() - 7, 0, 0, 0, 0);
+            const end = new Date(y, m, now.getDate(), 23, 59, 59, 999);
+            return { start, end, startISO: toYMD(start), endISO: toYMD(end), label: 'Últimos 7 días' };
+        }
+        case 'month': {
+            const start = new Date(y, m, now.getDate() - 30, 0, 0, 0, 0);
+            const end = new Date(y, m, now.getDate(), 23, 59, 59, 999);
+            return { start, end, startISO: toYMD(start), endISO: toYMD(end), label: 'Últimos 30 días' };
+        }
+        case 'custom': {
+            if (customStartStr && customEndStr) {
+                const [sy, sm, sd] = customStartStr.split('-').map(Number);
+                const [ey, em, ed] = customEndStr.split('-').map(Number);
+                const start = new Date(sy, sm - 1, sd, 0, 0, 0, 0);
+                const end = new Date(ey, em - 1, ed, 23, 59, 59, 999);
+                return { start, end, startISO: customStartStr, endISO: customEndStr, label: `${customStartStr} al ${customEndStr}` };
+            }
+            return null;
+        }
+        default:
+            return null;
+    }
+}
+
 function applyTimeFilter(reports) {
     const timeFilter = getReportFilterEl('timeFilter');
     if (!timeFilter) return reports;
@@ -7467,42 +8152,20 @@ function applyTimeFilter(reports) {
         timeFilter.value = 'all';
     }
     
-    const now = new Date();
     const timeValue = timeFilter.value;
-    
-    switch (timeValue) {
-        case 'week': {
-            const weekAgo = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7, 0, 0, 0, 0);
-            return reports.filter(r => getReportWorkDateObj(r) >= weekAgo);
-        }
-            
-        case 'month': {
-            const monthAgo = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 30, 0, 0, 0, 0);
-            return reports.filter(r => getReportWorkDateObj(r) >= monthAgo);
-        }
-            
-        case 'custom': {
-            const startDate = getReportFilterEl('startDate')?.value;
-            const endDate = getReportFilterEl('endDate')?.value;
-            
-            if (startDate && endDate) {
-                const [sy, sm, sd] = startDate.split('-').map(Number);
-                const [ey, em, ed] = endDate.split('-').map(Number);
-                const start = new Date(sy, sm - 1, sd, 0, 0, 0, 0);
-                const end = new Date(ey, em - 1, ed, 23, 59, 59, 999);
-                
-                return reports.filter(r => {
-                    const reportDate = getReportWorkDateObj(r);
-                    return reportDate >= start && reportDate <= end;
-                });
-            }
-            return reports;
-        }
-            
-        case 'all':
-        default:
-            return reports;
-    }
+    if (timeValue === 'all') return reports;
+
+    const bounds = resolveQuickPeriodBounds(
+        timeValue,
+        getReportFilterEl('startDate')?.value || '',
+        getReportFilterEl('endDate')?.value || ''
+    );
+    if (!bounds) return reports;
+
+    return reports.filter(r => {
+        const reportDate = getReportWorkDateObj(r);
+        return reportDate >= bounds.start && reportDate <= bounds.end;
+    });
 }
 
 /**
@@ -8410,39 +9073,103 @@ function showEmptyPreview(previewPanel, report) {
 /**
  * Generar tabla editable
  */
+function buildRemanenteBolsaBannerHtml() {
+    const supportId = document.getElementById('supportTypeFilter')?.value;
+    if (!supportId) return '';
+    const support = currentData?.supports?.[supportId];
+    if (!support) return '';
+
+    const maxHours = Number(support.maxHours) || 0;
+    const allReports = Object.values(currentData?.reports || {});
+    const childTaskIds = new Set(
+        Object.values(currentData?.taskAssignments || {})
+            .filter(t => t.linkedSupportId === supportId)
+            .map(t => t.taskAssignmentId)
+    );
+    const supportApproved = allReports.filter(r =>
+        r.status === 'Aprobado' && (r.supportId === supportId || (r.assignmentId && childTaskIds.has(r.assignmentId)))
+    );
+    const totalConsumed = supportApproved.reduce((s, r) => s + (Number(r.hours) || 0), 0);
+    const otAutorizada = supportApproved.filter(r => r.isOvertime && r.overtimeStatus === 'Autorizada Cliente').reduce((s, r) => s + (Number(r.overtimeHours) || 0), 0);
+    const otAbsorbida = supportApproved.filter(r => r.isOvertime && r.overtimeStatus === 'Absorbida Interna').reduce((s, r) => s + (Number(r.overtimeHours) || 0), 0);
+
+    if (maxHours <= 0) {
+        return `
+            <div class="remanente-bolsa-banner status-ok">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                    <strong><i class="fa-solid fa-infinity" style="color:#0284c7;"></i> Bolsa de Soporte "${escapeAdminHtml(support.name)}": Libre (sin límite fijo)</strong>
+                    <span style="font-size:0.84rem; font-weight:700; color:#0284c7;">Consumido histórico aprobado: ${totalConsumed.toFixed(1)} hrs</span>
+                </div>
+            </div>
+        `;
+    }
+
+    const remaining = maxHours - totalConsumed;
+    const pct = Math.min(100, Math.round((totalConsumed / maxHours) * 100));
+    const statusClass = remaining < 0 ? 'status-danger' : (pct >= 80 ? 'status-warning' : 'status-ok');
+    const barColor = remaining < 0 ? '#dc2626' : (pct >= 80 ? '#d97706' : '#16a34a');
+
+    return `
+        <div class="remanente-bolsa-banner ${statusClass}">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                <div>
+                    <strong style="font-size:0.92rem;"><i class="fa-solid fa-gauge-high" style="color:${barColor};"></i> Control de Bolsa: ${escapeAdminHtml(support.name)}</strong>
+                    <div style="font-size:0.8rem; color:#64748b; margin-top:2px;">
+                        Contratadas: <strong>${maxHours.toFixed(1)} h</strong> · Consumidas aprobadas: <strong>${totalConsumed.toFixed(1)} h</strong> (${pct}%) ·
+                        <strong style="color:${barColor};">${remaining >= 0 ? `Saldo Remanente: ${remaining.toFixed(1)} h` : `Excedido por: ${Math.abs(remaining).toFixed(1)} h`}</strong>
+                    </div>
+                </div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap; font-size:0.76rem;">
+                    ${otAutorizada > 0 ? `<span style="background:#dcfce7; color:#15803d; padding:3px 9px; border-radius:999px; font-weight:700;">Extras Autorizadas: +${otAutorizada.toFixed(1)} h</span>` : ''}
+                    ${otAbsorbida > 0 ? `<span style="background:#fef3c7; color:#b45309; padding:3px 9px; border-radius:999px; font-weight:700;">Extras Absorbidas ARVIC: ${otAbsorbida.toFixed(1)} h</span>` : ''}
+                </div>
+            </div>
+            <div style="height:8px; background:#e2e8f0; border-radius:999px; overflow:hidden;">
+                <div style="height:100%; width:${pct}%; background:${barColor}; border-radius:999px; transition:width 0.3s ease;"></div>
+            </div>
+        </div>
+    `;
+}
+
 function generateEditableTable(previewPanel, report) {
     let totalHours, totalAmount, recordCount;
+    const uniqueConsultants = new Set();
 
     if (currentReportType === 'remanente') {
-        // Calcular totales para remanente con proyectos
         totalHours = Object.values(editablePreviewData).reduce((sum, row) => {
-            if (row.type === 'soporte') {
-                return sum + (row.totalHoras || 0);
-            } else if (row.type === 'project') {
-                return sum + (row.totalHours || 0);
-            }
+            if (row.type === 'soporte') return sum + (row.totalHoras || 0);
+            if (row.type === 'project') return sum + (row.editedTime || row.totalHours || 0);
             return sum;
         }, 0);
-        totalAmount = Object.values(editablePreviewData).reduce((sum, row) => sum + (row.editedTotal || 0), 0);
+        totalAmount = Object.values(editablePreviewData).reduce((sum, row) => {
+            if (row.type === 'soporte') {
+                const weeksCount = row.monthStructure?.totalWeeks || 5;
+                let rowSum = 0;
+                for (let w = 1; w <= weeksCount; w++) rowSum += Number(row[`semana${w}`]?.total || 0);
+                return sum + rowSum;
+            }
+            return sum + (Number(row.editedTotal) || 0);
+        }, 0);
         recordCount = Object.keys(editablePreviewData).length;
     } else {
-        // Calcular totales para otros reportes
-        totalHours = currentReportData.reduce((sum, row) => sum + row.tiempo, 0);
-        totalAmount = Object.values(editablePreviewData).reduce((sum, row) => sum + row.editedTotal, 0);
-        recordCount = currentReportData.length;
+        totalHours = Object.values(editablePreviewData).reduce((sum, row) => sum + (Number(row.editedTime) || 0), 0);
+        totalAmount = Object.values(editablePreviewData).reduce((sum, row) => sum + (Number(row.editedTotal) || 0), 0);
+        recordCount = Object.keys(editablePreviewData).length;
+        Object.values(editablePreviewData).forEach(r => { if (r.consultor) uniqueConsultants.add(r.consultor); });
     }
     
     let tableHTML = '';
-    
     if (currentReportType === 'remanente') {
         tableHTML = generateRemanenteTableWithProjects();
     } else {
         tableHTML = generateStandardTable(report);
     }
+
+    const bolsaBannerHtml = currentReportType === 'remanente' ? buildRemanenteBolsaBannerHtml() : '';
     
     previewPanel.innerHTML = `
         <div class="preview-header">
-            <div class="preview-title"><i class="fa-solid fa-eye"></i> Vista Previa - ${report.name}</div>
+            <div class="preview-title"><i class="fa-solid fa-eye"></i> Vista Previa — ${report.name}</div>
             <div class="preview-info">
                 ${recordCount} registros | 
                 ${totalHours.toFixed(1)} horas | 
@@ -8451,10 +9178,30 @@ function generateEditableTable(previewPanel, report) {
             </div>
         </div>
 
+        <div class="report-preview-kpis">
+            <div class="report-kpi-card">
+                <div class="report-kpi-label">Horas Totales</div>
+                <div class="report-kpi-value accent-blue">${totalHours.toFixed(1)} <span style="font-size:0.82rem; font-weight:600;">hrs</span></div>
+            </div>
+            <div class="report-kpi-card">
+                <div class="report-kpi-label">Monto Total</div>
+                <div class="report-kpi-value accent-green">$${totalAmount.toLocaleString('es-MX', {minimumFractionDigits: 2})}</div>
+            </div>
+            <div class="report-kpi-card">
+                <div class="report-kpi-label">Líneas en Reporte</div>
+                <div class="report-kpi-value">${recordCount}</div>
+            </div>
+            <div class="report-kpi-card">
+                <div class="report-kpi-label">${uniqueConsultants.size > 0 ? 'Consultores' : 'Formato Exportación'}</div>
+                <div class="report-kpi-value" style="${uniqueConsultants.size > 0 ? '' : 'font-size:0.95rem; margin-top:8px;'}">${uniqueConsultants.size > 0 ? uniqueConsultants.size : 'Excel Corporativo + PDF'}</div>
+            </div>
+        </div>
+
+        ${bolsaBannerHtml}
+
         <div class="warning-message">
-            <strong><i class="fa-solid fa-pencil"></i> Vista Previa Editable:</strong> Haga clic en las celdas amarillas para modificar TIEMPO y TARIFA. 
-            Los totales se recalculan automáticamente. <br>
-            <strong><i class="fa-solid fa-chart-pie"></i> Estructura:</strong> ${report.structure.join(' | ')}
+            <strong><i class="fa-solid fa-pencil"></i> Vista Previa Editable:</strong> Haga clic en las celdas resaltadas para ajustar TIEMPO o TARIFA. 
+            Los totales se recalculan al instante y el Excel final incluye formato corporativo ARVIC + hoja de detalle por actividad y ticket.
         </div>
 
         ${tableHTML}
@@ -8464,7 +9211,10 @@ function generateEditableTable(previewPanel, report) {
                 <i class="fa-solid fa-rotate-left"></i> Restaurar Valores Originales
             </button>
             <button class="btn btn-primary" onclick="generateFinalReport()">
-                <i class="fa-solid fa-file-excel"></i> Generar Reporte Excel Final
+                <i class="fa-solid fa-file-excel"></i> Descargar Excel Corporativo
+            </button>
+            <button class="btn btn-info" onclick="exportCurrentReportToPDF()">
+                <i class="fa-solid fa-file-pdf"></i> Exportar PDF
             </button>
         </div>
     `;
@@ -8492,30 +9242,32 @@ function generateStandardTable(report) {
             let isEditable = report.editableFields.includes(header);
             
             switch (header) {
-                case 'ID EMPRESA':
-                    cellContent = row.idEmpresa || 'N/A';
+                case 'ID EMPRESA': {
+                    const compName = row.empresa || currentData?.companies?.[row.idEmpresa]?.name || row.idEmpresa || 'N/A';
+                    cellContent = `<div style="font-weight:600;">${escapeAdminHtml(compName)}</div>${row.idEmpresa && row.idEmpresa !== compName ? `<div style="font-size:0.72rem; color:#64748b;">${escapeAdminHtml(row.idEmpresa)}</div>` : ''}`;
                     break;
+                }
                 case 'CONSULTOR':
-                    cellContent = row.consultor || 'N/A';
+                    cellContent = escapeAdminHtml(row.consultor || 'N/A');
                     break;
                 case 'SOPORTE':
-                    cellContent = row.soporte || 'N/A';
+                    cellContent = escapeAdminHtml(row.soporte || 'N/A');
                     break;
                 case 'ORIGEN':
                     const origenBadge = generarBadgeOrigen(row.origen || 'N/A');
                     cellContent = origenBadge;
                     break;
                 case 'MÓDULO':
-                    cellContent = row.modulo || 'N/A';
+                    cellContent = escapeAdminHtml(row.modulo || 'N/A');
                     break;
                 case 'TIEMPO':
                     cellContent = `<input type="number" class="editable-input" value="${row.editedTime}"
-                                         step="0.1" min="0" max="24"
+                                         step="0.5" min="0"
                                          onchange="updateRowCalculation(${index}, 'time', this.value)">`;
                     break;
                 case 'TARIFA':
                     cellContent = `<input type="number" class="editable-input" value="${row.editedTariff}"
-                                         step="50" min="100" max="2000"
+                                         step="10" min="0"
                                          onchange="updateRowCalculation(${index}, 'tariff', this.value)">`;
                     break;
                 case 'TOTAL':
@@ -9415,10 +10167,136 @@ async function restoreOriginalValues() {
     window.NotificationUtils.success('Valores originales restaurados');
 }
 
+function collectDetailRowsForCurrentPreview() {
+    const reportIds = new Set(
+        Object.values(editablePreviewData || {})
+            .map(r => r.reportId)
+            .filter(Boolean)
+    );
+    const allReports = Object.values(currentData?.reports || {});
+    let matching = reportIds.size > 0
+        ? allReports.filter(r => reportIds.has(r.reportId || r.id))
+        : applyTimeFilter(allReports.filter(r => r.status === 'Aprobado'));
+
+    if (matching.length === 0) return [];
+
+    return matching
+        .sort((a, b) => getReportWorkDateObj(b) - getReportWorkDateObj(a))
+        .map(r => {
+            const rawDesc = String(r.description || '');
+            const tkMatch = rawDesc.match(/^\[TICKET:(.*?)\]/i);
+            const ticket = String(r.ticket || '').trim() || (tkMatch ? tkMatch[1].trim() : '—');
+            const actividad = rawDesc.replace(/^\[TICKET:.*?\]\s*/i, '').trim() || r.title || 'Horas registradas';
+            const user = currentData?.users?.[r.userId];
+            const comp = currentData?.companies?.[r.companyId];
+            const sup = r.supportId ? currentData?.supports?.[r.supportId] : null;
+            const prj = r.projectId ? currentData?.projects?.[r.projectId] : null;
+            const mod = r.moduleId ? currentData?.modules?.[r.moduleId] : null;
+            const dateStr = String(r.reportDate || r.date || r.createdAt || '').split('T')[0];
+
+            return {
+                fecha: dateStr,
+                ticket,
+                consultor: user?.name || r.userId || '',
+                empresa: comp?.name || r.companyId || '',
+                servicio: sup?.name || prj?.name || (r.assignmentType === 'task' ? 'Tarea' : 'General'),
+                modulo: mod?.name || r.moduleId || '',
+                actividad,
+                horas: Number(r.hours) || 0,
+                estado: r.status || 'Aprobado',
+                evidencias: Array.isArray(r.evidence) ? r.evidence.length : 0
+            };
+        });
+}
+
+async function exportStandardReportCorporateExcel(reportType) {
+    const report = ARVIC_REPORTS[reportType];
+    if (!report || !window.PortalDB?.exportCorporateReportExcel) return false;
+
+    const rowsObj = Object.values(editablePreviewData || {});
+    if (rowsObj.length === 0) return false;
+
+    const colDefsByHeader = {
+        'ID EMPRESA': { key: 'empresaDisplay', header: 'EMPRESA', width: 24 },
+        'CONSULTOR': { key: 'consultor', header: 'CONSULTOR', width: 24 },
+        'SOPORTE': { key: 'soporte', header: 'SOPORTE / PROYECTO', width: 24 },
+        'ORIGEN': { key: 'origen', header: 'ORIGEN', width: 13, align: 'center' },
+        'MÓDULO': { key: 'modulo', header: 'MÓDULO', width: 18 },
+        'TIEMPO': { key: 'editedTime', header: 'HORAS', width: 12, type: 'number', numFmt: '0.00' },
+        'TARIFA': { key: 'editedTariff', header: 'TARIFA / HR', width: 15, type: 'currency' },
+        'TOTAL': { key: 'editedTotal', header: 'TOTAL', width: 17, type: 'currency' }
+    };
+
+    const columns = report.structure.map(h => colDefsByHeader[h] || { key: h, header: h, width: 18 });
+    let totalHours = 0;
+    let totalAmount = 0;
+
+    const formattedRows = rowsObj.map(row => {
+        const hrs = parseFloat(row.editedTime || 0) || 0;
+        const tariff = parseFloat(row.editedTariff || 0) || 0;
+        const tot = parseFloat(row.editedTotal || (hrs * tariff)) || 0;
+        totalHours += hrs;
+        totalAmount += tot;
+        const compName = row.empresa || currentData?.companies?.[row.idEmpresa]?.name || row.idEmpresa || 'N/A';
+        return {
+            empresaDisplay: compName,
+            consultor: row.consultor || 'N/A',
+            soporte: row.soporte || row.proyecto || 'N/A',
+            origen: row.origen || 'SOPORTE',
+            modulo: row.modulo || 'N/A',
+            editedTime: hrs,
+            editedTariff: tariff,
+            editedTotal: tot
+        };
+    });
+
+    const totalsRow = {};
+    if (columns[0]) totalsRow[columns[0].key] = 'TOTALES';
+    totalsRow.editedTime = Number(totalHours.toFixed(2));
+    totalsRow.editedTotal = Number(totalAmount.toFixed(2));
+
+    const periodSelect = getReportFilterEl('timeFilter');
+    const periodText = periodSelect?.selectedOptions?.[0]?.text || 'Todas las Fechas';
+    const timestamp = new Date().toISOString().split('T')[0];
+    const slug = reportType.replace(/[^a-z0-9_-]/gi, '_');
+    const fileName = `ARVIC_${slug}_${timestamp}.xlsx`;
+
+    window.NotificationUtils.info('Generando Excel corporativo ARVIC (2 hojas)...', 2000);
+    const res = await window.PortalDB.exportCorporateReportExcel({
+        reportType,
+        title: report.excelTitle || report.name,
+        subtitle: `${report.name} — Período: ${periodText}`,
+        sheetName: 'Resumen',
+        fileName,
+        metadata: [
+            { label: 'Reporte', value: report.name },
+            { label: 'Período', value: periodText },
+            { label: 'Registros', value: String(formattedRows.length) },
+            { label: 'Horas Totales', value: `${totalHours.toFixed(2)} hrs` }
+        ],
+        columns,
+        rows: formattedRows,
+        totalsRow,
+        detailRows: collectDetailRowsForCurrentPreview()
+    });
+
+    if (res && res.success) {
+        window.NotificationUtils.success(`Excel corporativo generado: ${fileName}`);
+        saveToReportHistory(fileName, reportType, Number(totalHours.toFixed(2)), Number(totalAmount.toFixed(2)), formattedRows.length, periodText);
+        return true;
+    }
+    return false;
+}
+
 /**
  * Generar reporte Excel final con formato específico según el tipo
  */
-function generateFinalReport() {
+async function generateFinalReport() {
+    if (currentReportType === 'consolidado-tickets') {
+        await exportTicketsConsolidadoExcel();
+        return;
+    }
+
     if (!currentReportType || !editablePreviewData || Object.keys(editablePreviewData).length === 0) {
         window.NotificationUtils.error('No hay datos para generar el reporte Excel');
         return;
@@ -9427,8 +10305,16 @@ function generateFinalReport() {
     console.log('📊 Generando Excel para:', currentReportType);
     
     try {
-        const report = ARVIC_REPORTS[currentReportType];
-        
+        if (currentReportType === 'remanente') {
+            generateRemanenteExcel();
+            return;
+        }
+
+        // Intentar primero el Excel Corporativo ARVIC (ExcelJS con formato y 2 hojas: Resumen + Detalle por Actividad/Ticket)
+        const corporateOk = await exportStandardReportCorporateExcel(currentReportType);
+        if (corporateOk) return;
+
+        // Respaldo local SheetJS si el servidor no responde
         switch (currentReportType) {
             case 'pago-consultor-general':
                 generatePagoGeneralExcel();
@@ -9438,9 +10324,6 @@ function generateFinalReport() {
                 break;
             case 'cliente-soporte':
                 generateClienteSoporteExcel();
-                break;
-            case 'remanente':
-                generateRemanenteExcel();
                 break;
             case 'proyecto-general':
                 generateProyectoGeneralExcel();

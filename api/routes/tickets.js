@@ -8,6 +8,7 @@ const Support = require('../models/Support');
 const Project = require('../models/Project');
 const Module = require('../models/Module');
 const User = require('../models/User');
+const Tarifario = require('../models/Tarifario');
 const { isAnyAdmin, isOperationalAdmin, getAssignedCompanyIds } = require('../utils/roleScope');
 
 function normalizeText(value) {
@@ -709,6 +710,304 @@ function cleanReportDescription(rawDesc) {
     .replace(/^\[TICKET:[^\]]*\]\s*/i, '')
     .trim();
 }
+
+// GET /api/tickets/report-summary — Reporte Consolidado por Tickets / Requerimientos
+router.get('/report-summary', async (req, res) => {
+  if (!isAnyAdmin(req)) {
+    return res.status(403).json({ success: false, message: 'Acceso denegado: Se requiere rol de administrador' });
+  }
+
+  try {
+    const isPM = isOperationalAdmin(req);
+    const assignedCompanies = isPM ? await getAssignedCompanyIds(req) : null;
+
+    const {
+      companyId = 'all',
+      supportId = 'all',
+      ticketStatus = 'all',
+      reportStatus = 'all_active',
+      startDate = '',
+      endDate = ''
+    } = req.query || {};
+
+    if (isPM && companyId && companyId !== 'all' && !assignedCompanies.includes(companyId)) {
+      return res.json({
+        success: true,
+        hideFinancials: true,
+        kpis: { totalTickets: 0, totalHours: 0, totalActivities: 0, totalConsultants: 0 },
+        tickets: [],
+        activities: []
+      });
+    }
+
+    // 1. Filtro de catálogo de tickets
+    const ticketQuery = {};
+    if (ticketStatus === 'active') {
+      ticketQuery.status = { $in: ['Pendiente', 'En Proceso'] };
+    } else if (ticketStatus && ticketStatus !== 'all') {
+      ticketQuery.status = ticketStatus;
+    }
+
+    if (companyId && companyId !== 'all') {
+      ticketQuery.$or = [{ companyId }, { companyId: null }];
+    } else if (isPM) {
+      ticketQuery.$or = [{ companyId: { $in: assignedCompanies } }, { companyId: null }];
+    }
+
+    // 2. Filtro de reportes de horas
+    const reportQuery = { hours: { $gt: 0 } };
+    if (reportStatus === 'approved') {
+      reportQuery.status = 'Aprobado';
+    } else if (reportStatus === 'approved_validated') {
+      reportQuery.status = { $in: ['Aprobado', 'Validado'] };
+    } else {
+      reportQuery.status = { $nin: ['Rechazado', 'Borrador'] };
+    }
+
+    if (companyId && companyId !== 'all') {
+      reportQuery.companyId = companyId;
+    } else if (isPM) {
+      reportQuery.companyId = { $in: assignedCompanies };
+    }
+
+    if (supportId && supportId !== 'all') {
+      if (supportId.startsWith('prj:')) {
+        reportQuery.projectId = supportId.slice(4);
+      } else {
+        const cleanSup = supportId.startsWith('sup:') ? supportId.slice(4) : supportId;
+        reportQuery.supportId = cleanSup;
+      }
+    }
+
+    if (startDate || endDate) {
+      reportQuery.date = {};
+      if (startDate && /^\d{4}-\d{2}-\d{2}/.test(startDate)) {
+        const [y, m, d] = startDate.split('T')[0].split('-').map(Number);
+        reportQuery.date.$gte = new Date(Date.UTC(y, m - 1, d, 0, 0, 0, 0));
+      }
+      if (endDate && /^\d{4}-\d{2}-\d{2}/.test(endDate)) {
+        const [y, m, d] = endDate.split('T')[0].split('-').map(Number);
+        reportQuery.date.$lte = new Date(Date.UTC(y, m - 1, d, 23, 59, 59, 999));
+      }
+      if (Object.keys(reportQuery.date).length === 0) delete reportQuery.date;
+    }
+
+    const [catalogTickets, reports, tarifarios, users, companies, supports, projects, modules] = await Promise.all([
+      PendingTicket.find(ticketQuery).lean(),
+      Report.find(reportQuery)
+        .select('reportId userId assignmentId assignmentType companyId supportId projectId moduleId description title ticket hours date status isOvertime overtimeHours overtimeStatus evidence.name createdAt')
+        .sort({ date: -1, createdAt: -1 })
+        .lean(),
+      isPM ? Promise.resolve([]) : Tarifario.find({ isActive: true }).lean(),
+      User.find({}).select('userId name').lean(),
+      Company.find({}).select('companyId name').lean(),
+      Support.find({}).select('supportId name companyId').lean(),
+      Project.find({}).select('projectId name companyId').lean(),
+      Module.find({}).select('moduleId name').lean()
+    ]);
+
+    const userMap = new Map(users.map(u => [u.userId, u.name]));
+    const compMap = new Map(companies.map(c => [c.companyId, c.name]));
+    const supMap = new Map(supports.map(s => [s.supportId, s.name]));
+    const prjMap = new Map(projects.map(p => [p.projectId, p.name]));
+    const modMap = new Map(modules.map(m => [m.moduleId, m.name]));
+    const tarifaByAsg = new Map(tarifarios.map(t => [t.assignmentId, t]));
+
+    const catalogByCode = new Map();
+    catalogTickets.forEach(t => {
+      const norm = normalizeTicketCode(t.ticketCode);
+      if (norm && !catalogByCode.has(norm)) catalogByCode.set(norm, t);
+    });
+
+    const grouped = new Map();
+    const globalConsultants = new Set();
+    const activities = [];
+
+    // Inicializar tickets del catálogo si el filtro de servicio coincide (o es 'all')
+    for (const ct of catalogTickets) {
+      if (supportId && supportId !== 'all') {
+        if (supportId.startsWith('prj:') && ct.projectId && ct.projectId !== supportId.slice(4)) continue;
+        const cleanSup = supportId.startsWith('sup:') ? supportId.slice(4) : supportId;
+        if (!supportId.startsWith('prj:') && ct.supportId && ct.supportId !== cleanSup) continue;
+      }
+      const norm = normalizeTicketCode(ct.ticketCode);
+      if (!norm) continue;
+      grouped.set(norm, {
+        ticketId: ct.ticketId,
+        ticketCode: ct.ticketCode,
+        title: ct.title || '',
+        description: ct.description || '',
+        companyId: ct.companyId || null,
+        companyName: ct.companyName || (ct.companyId ? (compMap.get(ct.companyId) || ct.companyId) : 'General'),
+        serviceName: ct.serviceName || (ct.supportId ? (supMap.get(ct.supportId) || '') : (ct.projectId ? (prjMap.get(ct.projectId) || '') : '')),
+        priority: ct.priority || 'Media',
+        status: ct.status || 'Pendiente',
+        inCatalog: true,
+        consultants: new Set(),
+        activitiesCount: 0,
+        totalHours: 0,
+        approvedHours: 0,
+        pendingHours: 0,
+        consultantCost: 0,
+        clientAmount: 0,
+        margin: 0
+      });
+    }
+
+    for (const r of reports) {
+      const code = extractReportTicketCode(r);
+      if (!code) continue;
+      const norm = normalizeTicketCode(code);
+      const hrs = Number(r.hours) || 0;
+      const uName = userMap.get(r.userId) || r.userId || 'Consultor';
+      const cName = compMap.get(r.companyId) || r.companyId || 'General';
+      const sName = r.supportId
+        ? (supMap.get(r.supportId) || 'Soporte')
+        : (r.projectId ? (prjMap.get(r.projectId) || 'Proyecto') : (r.assignmentType === 'task' ? 'Tarea' : 'General'));
+      const mName = modMap.get(r.moduleId) || r.moduleId || '';
+
+      // Si el usuario filtró por estado de ticket del catálogo y este ticket no está en ese estado, omitir
+      const catDoc = catalogByCode.get(norm);
+      if (ticketStatus !== 'all' && !catDoc) continue;
+
+      if (!grouped.has(norm)) {
+        grouped.set(norm, {
+          ticketId: catDoc?.ticketId || null,
+          ticketCode: catDoc?.ticketCode || code,
+          title: catDoc?.title || 'Ticket capturado en hoja de tiempo',
+          description: catDoc?.description || '',
+          companyId: r.companyId || null,
+          companyName: cName,
+          serviceName: sName,
+          priority: catDoc?.priority || 'Media',
+          status: catDoc?.status || 'Pendiente',
+          inCatalog: Boolean(catDoc),
+          consultants: new Set(),
+          activitiesCount: 0,
+          totalHours: 0,
+          approvedHours: 0,
+          pendingHours: 0,
+          consultantCost: 0,
+          clientAmount: 0,
+          margin: 0
+        });
+      }
+
+      const bucket = grouped.get(norm);
+      if (!bucket.companyId && r.companyId) {
+        bucket.companyId = r.companyId;
+        bucket.companyName = cName;
+      }
+      if (!bucket.serviceName && sName) bucket.serviceName = sName;
+
+      bucket.consultants.add(uName);
+      globalConsultants.add(r.userId);
+      bucket.activitiesCount += 1;
+      bucket.totalHours = Number((bucket.totalHours + hrs).toFixed(2));
+      if (r.status === 'Aprobado') bucket.approvedHours = Number((bucket.approvedHours + hrs).toFixed(2));
+      else bucket.pendingHours = Number((bucket.pendingHours + hrs).toFixed(2));
+
+      let rowCost = 0;
+      let rowClient = 0;
+      if (!isPM) {
+        let tarifa = tarifaByAsg.get(r.assignmentId);
+        if (!tarifa) {
+          tarifa = tarifarios.find(t =>
+            t.consultorId === r.userId &&
+            t.companyId === r.companyId &&
+            (t.moduleId === r.moduleId || (t.supportId && t.supportId === r.supportId) || (t.projectId && t.projectId === r.projectId))
+          );
+        }
+        const rateCons = tarifa ? (Number(tarifa.costoConsultor) || 0) : 0;
+        const rateCli = tarifa ? (Number(tarifa.costoCliente) || 0) : 0;
+        const absorbed = (r.isOvertime && r.overtimeStatus === 'Absorbida Interna')
+          ? Math.min(hrs, Math.max(0, Number(r.overtimeHours) || 0))
+          : 0;
+        const billableHrs = Math.max(0, Number((hrs - absorbed).toFixed(2)));
+        rowCost = Number((hrs * rateCons).toFixed(2));
+        rowClient = Number((billableHrs * rateCli).toFixed(2));
+        bucket.consultantCost = Number((bucket.consultantCost + rowCost).toFixed(2));
+        bucket.clientAmount = Number((bucket.clientAmount + rowClient).toFixed(2));
+        bucket.margin = Number((bucket.clientAmount - bucket.consultantCost).toFixed(2));
+      }
+
+      activities.push({
+        reportId: r.reportId,
+        date: r.date,
+        ticketCode: bucket.ticketCode,
+        consultor: uName,
+        empresa: cName,
+        servicio: sName,
+        modulo: mName,
+        actividad: cleanReportDescription(r.description) || String(r.title || '').trim() || 'Horas registradas',
+        horas: hrs,
+        estado: r.status || 'Pendiente',
+        evidencias: Array.isArray(r.evidence) ? r.evidence.length : 0
+      });
+    }
+
+    // Si hay filtro de fechas o soporte activo, mostrar tickets con horas en ese filtro (para no llenar de ceros)
+    const hasDateOrServiceFilter = Boolean(startDate || endDate || (supportId && supportId !== 'all'));
+    const ticketRows = Array.from(grouped.values())
+      .filter(b => !hasDateOrServiceFilter || b.totalHours > 0)
+      .map(b => {
+        const row = {
+          ticketId: b.ticketId,
+          ticketCode: b.ticketCode,
+          title: b.title,
+          description: b.description,
+          companyId: b.companyId,
+          companyName: b.companyName,
+          serviceName: b.serviceName,
+          priority: b.priority,
+          status: b.status,
+          inCatalog: b.inCatalog,
+          consultantsCount: b.consultants.size,
+          consultantNames: Array.from(b.consultants).join(', ') || 'Sin actividad',
+          activitiesCount: b.activitiesCount,
+          totalHours: b.totalHours,
+          approvedHours: b.approvedHours,
+          pendingHours: b.pendingHours
+        };
+        if (!isPM) {
+          row.consultantCost = b.consultantCost;
+          row.clientAmount = b.clientAmount;
+          row.margin = b.margin;
+        }
+        return row;
+      })
+      .sort((a, b) => (b.totalHours - a.totalHours) || String(a.ticketCode).localeCompare(String(b.ticketCode)));
+
+    const totalHours = Number(ticketRows.reduce((s, r) => s + r.totalHours, 0).toFixed(2));
+    const totalActivities = ticketRows.reduce((s, r) => s + r.activitiesCount, 0);
+    const ticketsWithHours = ticketRows.filter(r => r.totalHours > 0).length;
+
+    const kpis = {
+      totalTickets: ticketRows.length,
+      ticketsWithHours,
+      totalHours,
+      totalActivities,
+      totalConsultants: globalConsultants.size,
+      avgHoursPerTicket: ticketsWithHours > 0 ? Number((totalHours / ticketsWithHours).toFixed(2)) : 0
+    };
+    if (!isPM) {
+      kpis.totalConsultantCost = Number(ticketRows.reduce((s, r) => s + (r.consultantCost || 0), 0).toFixed(2));
+      kpis.totalClientAmount = Number(ticketRows.reduce((s, r) => s + (r.clientAmount || 0), 0).toFixed(2));
+      kpis.totalMargin = Number((kpis.totalClientAmount - kpis.totalConsultantCost).toFixed(2));
+    }
+
+    res.json({
+      success: true,
+      hideFinancials: isPM,
+      kpis,
+      tickets: ticketRows,
+      activities
+    });
+  } catch (error) {
+    console.error('❌ Error generando reporte consolidado de tickets:', error);
+    res.status(500).json({ success: false, message: error.message || 'Error generando reporte de tickets' });
+  }
+});
 
 // GET /api/tickets/:ticketCode/breakdown — Desglose completo por consultor, fecha y actividad
 router.get('/:ticketCode/breakdown', async (req, res) => {

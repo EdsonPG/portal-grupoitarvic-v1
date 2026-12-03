@@ -3699,6 +3699,51 @@ async getTarifario() {
         }
     }
 
+    async getTicketsReportSummary(params = {}) {
+        try {
+            const q = new URLSearchParams();
+            Object.entries(params || {}).forEach(([k, v]) => {
+                if (v !== undefined && v !== null && v !== '') q.set(k, String(v));
+            });
+            const query = q.toString() ? `?${q.toString()}` : '';
+            const res = await fetch(`${this.API_URL}/tickets/report-summary${query}`, {
+                method: 'GET',
+                headers: this.getHeaders()
+            });
+            return await res.json();
+        } catch (error) {
+            console.error('Error getTicketsReportSummary:', error);
+            return { success: false, message: error.message || 'Error consultando reporte de tickets' };
+        }
+    }
+
+    async exportCorporateReportExcel(payload) {
+        try {
+            const res = await fetch(`${this.API_URL}/generatedReports/export-excel`, {
+                method: 'POST',
+                headers: this.getHeaders(),
+                body: JSON.stringify(payload)
+            });
+            if (!res.ok) {
+                const errJson = await res.json().catch(() => ({}));
+                return { success: false, message: errJson.message || `Error HTTP ${res.status}` };
+            }
+            const blob = await res.blob();
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = payload.fileName || 'Reporte_ARVIC.xlsx';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1500);
+            return { success: true };
+        } catch (error) {
+            console.error('Error exportCorporateReportExcel:', error);
+            return { success: false, message: error.message || 'Error descargando Excel corporativo' };
+        }
+    }
+
     getPendingTicketsTemplateUrl() {
         const token = this.token || localStorage.getItem('arvic_token') || sessionStorage.getItem('arvic_token') || '';
         const query = token ? `?token=${encodeURIComponent(token)}` : '';

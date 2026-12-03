@@ -73,11 +73,220 @@ class ARVICPDFExporter {
         }
     }
 
+    async preloadLogo() {
+        if (this._logoDataUrl) return this._logoDataUrl;
+        return new Promise((resolve) => {
+            const img = new Image();
+            img.crossOrigin = 'anonymous';
+            img.onload = () => {
+                try {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = img.naturalWidth || 300;
+                    canvas.height = img.naturalHeight || 110;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0);
+                    this._logoDataUrl = canvas.toDataURL('image/png');
+                    resolve(this._logoDataUrl);
+                } catch (_) {
+                    resolve(null);
+                }
+            };
+            img.onerror = () => resolve(null);
+            img.src = ARVIC_LOGO_URL;
+        });
+    }
+
+    /**
+     * Exportar PDF Corporativo para el Reporte Consolidado por Tickets / Requerimientos
+     */
+    async exportTicketsSummaryPDF(reportPayload) {
+        await this.loadJsPDF();
+        const logoDataUrl = await this.preloadLogo();
+        const { kpis = {}, tickets = [], hideFinancials = false, filters = {} } = reportPayload || {};
+
+        const doc = new this.jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+        const pw = doc.internal.pageSize.getWidth();
+        const ph = doc.internal.pageSize.getHeight();
+        const m = 14;
+        const tableW = pw - 2 * m;
+
+        const drawHeader = () => {
+            try {
+                if (logoDataUrl) doc.addImage(logoDataUrl, 'PNG', m, 8, 42, 15);
+                else this.addSimpleLogoFallback(doc, m, 15);
+            } catch (_) {
+                this.addSimpleLogoFallback(doc, m, 15);
+            }
+            doc.setTextColor(27, 58, 92);
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(14);
+            doc.text('CONSOLIDADO POR TICKETS Y REQUERIMIENTOS', pw - m, 14, { align: 'right' });
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(8.5);
+            doc.setTextColor(100, 116, 139);
+            doc.text(`Empresa: ${filters.companyLabel || 'Todas'}  |  Período: ${filters.periodLabel || 'Todas las fechas'}  |  Emitido: ${new Date().toLocaleDateString('es-MX')}`, pw - m, 20, { align: 'right' });
+            doc.setDrawColor(27, 58, 92);
+            doc.setLineWidth(0.5);
+            doc.line(m, 25, pw - m, 25);
+        };
+
+        drawHeader();
+
+        // Barra KPI
+        let curY = 29;
+        const fmtMoney = (v) => `$${Number(v || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        const kpiCards = [
+            { label: 'Tickets', value: `${kpis.totalTickets || 0} (${kpis.ticketsWithHours || 0} activos)` },
+            { label: 'Horas Acumuladas', value: `${Number(kpis.totalHours || 0).toFixed(1)} hrs` },
+            { label: 'Actividades / Cons.', value: `${kpis.totalActivities || 0} / ${kpis.totalConsultants || 0}` }
+        ];
+        if (!hideFinancials) {
+            kpiCards.push(
+                { label: 'Costo Consultores', value: fmtMoney(kpis.totalConsultantCost) },
+                { label: 'Cobro Cliente', value: fmtMoney(kpis.totalClientAmount) },
+                { label: 'Margen Bruto', value: fmtMoney(kpis.totalMargin) }
+            );
+        }
+        const cardW = (tableW - (kpiCards.length - 1) * 3) / kpiCards.length;
+        kpiCards.forEach((c, idx) => {
+            const cx = m + idx * (cardW + 3);
+            doc.setFillColor(248, 250, 252);
+            doc.setDrawColor(203, 213, 225);
+            doc.roundedRect(cx, curY, cardW, 13, 2, 2, 'FD');
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(6.5);
+            doc.setTextColor(100, 116, 139);
+            doc.text(c.label.toUpperCase(), cx + 3, curY + 4.5);
+            doc.setFontSize(9);
+            doc.setTextColor(15, 23, 42);
+            doc.text(c.value, cx + 3, curY + 10);
+        });
+
+        curY += 17;
+
+        const cols = hideFinancials
+            ? [
+                { header: 'TICKET', key: 'ticketCode', w: 0.12 },
+                { header: 'DESCRIPCIÓN', key: 'title', w: 0.28 },
+                { header: 'EMPRESA / SERVICIO', key: 'companyService', w: 0.22 },
+                { header: 'CONSULTORES', key: 'consultantNames', w: 0.20 },
+                { header: 'ESTADO', key: 'status', w: 0.08 },
+                { header: 'HORAS', key: 'totalHours', w: 0.10, right: true }
+            ]
+            : [
+                { header: 'TICKET', key: 'ticketCode', w: 0.09 },
+                { header: 'DESCRIPCIÓN', key: 'title', w: 0.21 },
+                { header: 'EMPRESA / SERVICIO', key: 'companyService', w: 0.16 },
+                { header: 'CONSULTORES', key: 'consultantNames', w: 0.15 },
+                { header: 'ACT.', key: 'activitiesCount', w: 0.05, right: true },
+                { header: 'HORAS', key: 'totalHours', w: 0.07, right: true },
+                { header: 'COSTO', key: 'consultantCost', w: 0.09, right: true },
+                { header: 'COBRO', key: 'clientAmount', w: 0.09, right: true },
+                { header: 'MARGEN', key: 'margin', w: 0.09, right: true }
+            ];
+
+        const drawTableHeader = (y) => {
+            let x = m;
+            doc.setFillColor(27, 58, 92);
+            doc.rect(m, y, tableW, 8, 'F');
+            doc.setTextColor(255, 255, 255);
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(7.5);
+            cols.forEach(c => {
+                const cw = c.w * tableW;
+                doc.text(c.header, c.right ? x + cw - 2 : x + 2, y + 5.2, { align: c.right ? 'right' : 'left' });
+                x += cw;
+            });
+            return y + 8;
+        };
+
+        curY = drawTableHeader(curY);
+
+        const truncate = (txt, maxW) => {
+            let s = String(txt ?? '');
+            if (doc.getTextWidth(s) <= maxW) return s;
+            while (s.length > 1 && doc.getTextWidth(s + '...') > maxW) s = s.slice(0, -1);
+            return s + '...';
+        };
+
+        tickets.forEach((t, idx) => {
+            if (curY + 7.5 > ph - 16) {
+                doc.addPage();
+                drawHeader();
+                curY = drawTableHeader(29);
+            }
+            if (idx % 2 === 1) {
+                doc.setFillColor(248, 250, 252);
+                doc.rect(m, curY, tableW, 7.5, 'F');
+            }
+            doc.setDrawColor(226, 232, 240);
+            doc.line(m, curY + 7.5, pw - m, curY + 7.5);
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(7.3);
+            doc.setTextColor(15, 23, 42);
+
+            const vals = {
+                ticketCode: t.ticketCode,
+                title: t.title || '—',
+                companyService: t.serviceName ? `${t.companyName || 'General'} · ${t.serviceName}` : (t.companyName || 'General'),
+                consultantNames: t.consultantNames || '—',
+                status: t.status || 'Pendiente',
+                activitiesCount: String(t.activitiesCount || 0),
+                totalHours: `${Number(t.totalHours || 0).toFixed(1)} h`,
+                consultantCost: fmtMoney(t.consultantCost),
+                clientAmount: fmtMoney(t.clientAmount),
+                margin: fmtMoney(t.margin)
+            };
+
+            let x = m;
+            cols.forEach(c => {
+                const cw = c.w * tableW;
+                const val = truncate(vals[c.key], cw - 3);
+                doc.text(val, c.right ? x + cw - 2 : x + 2, curY + 5, { align: c.right ? 'right' : 'left' });
+                x += cw;
+            });
+            curY += 7.5;
+        });
+
+        // Fila de totales
+        if (curY + 9 > ph - 14) {
+            doc.addPage();
+            drawHeader();
+            curY = 29;
+        }
+        doc.setFillColor(254, 243, 199);
+        doc.rect(m, curY, tableW, 8.5, 'F');
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7.8);
+        doc.setTextColor(15, 23, 42);
+        let x = m;
+        cols.forEach((c, idx) => {
+            const cw = c.w * tableW;
+            let txt = '';
+            if (idx === 0) txt = 'TOTALES';
+            else if (c.key === 'activitiesCount') txt = String(kpis.totalActivities || 0);
+            else if (c.key === 'totalHours') txt = `${Number(kpis.totalHours || 0).toFixed(1)} h`;
+            else if (c.key === 'consultantCost') txt = fmtMoney(kpis.totalConsultantCost);
+            else if (c.key === 'clientAmount') txt = fmtMoney(kpis.totalClientAmount);
+            else if (c.key === 'margin') txt = fmtMoney(kpis.totalMargin);
+            if (txt) doc.text(txt, c.right ? x + cw - 2 : x + 2, curY + 5.7, { align: c.right ? 'right' : 'left' });
+            x += cw;
+        });
+
+        const fileName = `Consolidado_Tickets_ARVIC_${new Date().toISOString().split('T')[0]}.pdf`;
+        doc.save(fileName);
+        if (window.NotificationUtils) window.NotificationUtils.success(`PDF generado: ${fileName}`);
+        if (typeof window.saveToReportHistory === 'function') {
+            window.saveToReportHistory(fileName, 'consolidado-tickets', Number(kpis.totalHours || 0), hideFinancials ? 0 : Number(kpis.totalClientAmount || 0), tickets.length, filters.periodLabel || 'Todas las fechas');
+        }
+    }
+
     /**
      * FUNCIÓN PRINCIPAL - Exportar datos a PDF
      */
     async exportToPDF(config, data, headers, metadata = {}) {
         await this.loadJsPDF();
+        await this.preloadLogo();
         
         console.log('🎯 Iniciando exportación PDF optimizada:', {
             reportType: config.reportType,
@@ -184,9 +393,13 @@ class ARVICPDFExporter {
             // === DISEÑO PORTRAIT PARA REPORTE REMANENTE ===
             const m = 12; // Margen de 12mm en lugar de 15mm para aprovechar espacio
             
-            // Logo (A4 Portrait format: más compacto)
+            // Logo (A4 Portrait format: más compacto, cargado vía canvas base64)
             try {
-                doc.addImage(ARVIC_LOGO_URL, 'PNG', m, 8, 40, 14.2);
+                if (this._logoDataUrl) {
+                    doc.addImage(this._logoDataUrl, 'PNG', m, 8, 40, 14.2);
+                } else {
+                    this.addSimpleLogoFallback(doc, m, 15);
+                }
             } catch (e) {
                 console.error("Error loading logo:", e);
                 this.addSimpleLogoFallback(doc, m, 15);
@@ -308,21 +521,15 @@ class ARVICPDFExporter {
 
     addARVICLogo(doc, x, y) {
         try {
-            // Tamaño del logo
-            const logoWidth = 70;  
-            const logoHeight = 27; 
-            
-            doc.addImage(
-                ARVIC_LOGO_URL, 
-                'PNG', 
-                x - 10,         
-                y - 10,           
-                logoWidth, 
-                logoHeight
-            );
+            const logoWidth = 62;
+            const logoHeight = 22;
+            if (this._logoDataUrl) {
+                doc.addImage(this._logoDataUrl, 'PNG', x - 8, y - 9, logoWidth, logoHeight);
+            } else {
+                this.addSimpleLogoFallback(doc, x, y);
+            }
         } catch (error) {
             console.error('❌ Error cargando logo:', error);
-            // En caso de que falle la carga del logo, se agrega el logo hecho
             this.addSimpleLogoFallback(doc, x, y);
         }
     }
