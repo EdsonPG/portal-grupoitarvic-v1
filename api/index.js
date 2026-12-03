@@ -190,54 +190,101 @@ const { encryptPassword } = require('./utils/passwordVault');
 // Función para migrar contraseñas de texto plano a encriptado bcrypt
 async function migratePlaintextPasswords() {
   try {
-    console.log('🔄 Iniciando verificación de seguridad de contraseñas...');
-    const users = await User.find({});
-    let migratedCount = 0;
+    const users = await User.find({
+      password: { $exists: true, $ne: '', $not: /^\$2[ab]\$/ }
+    }).select('_id userId name password').lean();
 
+    if (!users || users.length === 0) {
+      return;
+    }
+
+    let migratedCount = 0;
     for (const user of users) {
-      // Si la contraseña no está encriptada con bcrypt (no empieza con $2a$ o $2b$)
-      if (user.password && !user.password.startsWith('$2a$') && !user.password.startsWith('$2b$')) {
-        console.log(`🔑 Encriptando contraseña en texto plano para el usuario: ${user.name} (${user.userId})`);
-        const encryptedVault = encryptPassword(String(user.password));
-        const salt = await bcrypt.genSalt(10);
-        const hashedPassword = await bcrypt.hash(user.password, salt);
-        
-        // Actualizar directamente en la base de datos para evitar activar triggers de guardado
-        await User.updateOne(
-          { _id: user._id },
-          { $set: { password: hashedPassword, passwordVault: encryptedVault, updatedAt: new Date() } }
-        );
-        migratedCount++;
-      }
+      console.log(`🔑 Encriptando contraseña en texto plano para el usuario: ${user.name} (${user.userId})`);
+      const encryptedVault = encryptPassword(String(user.password));
+      const salt = await bcrypt.genSalt(10);
+      const hashedPassword = await bcrypt.hash(user.password, salt);
+
+      await User.updateOne(
+        { _id: user._id },
+        { $set: { password: hashedPassword, passwordVault: encryptedVault, updatedAt: new Date() } }
+      );
+      migratedCount++;
     }
     if (migratedCount > 0) {
       console.log(`✅ Migración finalizada: ${migratedCount} contraseñas fueron encriptadas de forma segura.`);
-    } else {
-      console.log('✅ Verificación completada: Todas las contraseñas ya se encuentran encriptadas.');
     }
   } catch (error) {
     console.error('❌ Error durante la migración de contraseñas:', error);
   }
 }
 
-// Desactivar la creación de índices automática en producción para mejorar rendimiento de arranque
+// Desactivar la creación de índices automática en producción y evitar cuelgues de 300s en buffer de Mongoose
 mongoose.set('autoIndex', process.env.NODE_ENV === 'development');
+mongoose.set('bufferTimeoutMS', 12000);
 
 let cachedConnection = null;
 let isMigrationRun = false;
 
+mongoose.connection.on('disconnected', () => {
+  console.warn('⚠️ [DB] MongoDB desconectado; limpiando caché de conexión para reconectar en la próxima petición.');
+  cachedConnection = null;
+});
+mongoose.connection.on('error', (err) => {
+  console.error('❌ [DB] Error en conexión MongoDB:', err?.message || err);
+  if (mongoose.connection.readyState !== 1) {
+    cachedConnection = null;
+  }
+});
+
+function withTimeout(promise, ms, label) {
+  let timer = null;
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} excedió el tiempo límite (${ms}ms)`)), ms);
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
 async function connectToDatabase() {
-  if (mongoose.connection.readyState === 1) {
+  const state = mongoose.connection.readyState;
+
+  // 1 = connected
+  if (state === 1) {
     return mongoose.connection;
   }
 
-  if (mongoose.connection.readyState === 2) {
-    // Ya se está conectando, esperar a que termine la conexión existente
-    await new Promise((resolve, reject) => {
-      mongoose.connection.once('connected', resolve);
-      mongoose.connection.once('error', reject);
-    });
-    return mongoose.connection;
+  // 2 = connecting -> esperar promesa en curso con timeout de seguridad
+  if (state === 2) {
+    if (cachedConnection) {
+      try {
+        await withTimeout(cachedConnection, 10000, 'Conexión MongoDB');
+        if (mongoose.connection.readyState === 1) {
+          return mongoose.connection;
+        }
+      } catch (err) {
+        cachedConnection = null;
+        throw err;
+      }
+    } else {
+      await withTimeout(
+        new Promise((resolve, reject) => {
+          mongoose.connection.once('connected', resolve);
+          mongoose.connection.once('error', reject);
+        }),
+        10000,
+        'Espera de conexión MongoDB'
+      );
+      if (mongoose.connection.readyState === 1) {
+        return mongoose.connection;
+      }
+    }
+  }
+
+  // 0 = disconnected o 3 = disconnecting -> siempre limpiar caché vieja antes de reconectar
+  if (mongoose.connection.readyState !== 1) {
+    cachedConnection = null;
   }
 
   if (!cachedConnection) {
@@ -246,27 +293,30 @@ async function connectToDatabase() {
     const mongoOptions = {
       maxPoolSize: readPositiveInt(process.env.MONGODB_MAX_POOL_SIZE, 10),
       minPoolSize: readPositiveInt(process.env.MONGODB_MIN_POOL_SIZE, 0, 0),
-      maxIdleTimeMS: readPositiveInt(process.env.MONGODB_MAX_IDLE_TIME_MS, 30000),
+      maxIdleTimeMS: readPositiveInt(process.env.MONGODB_MAX_IDLE_TIME_MS, 25000),
+      connectTimeoutMS: readPositiveInt(process.env.MONGODB_CONNECT_TIMEOUT_MS, 8000),
       serverSelectionTimeoutMS: readPositiveInt(process.env.MONGODB_SERVER_SELECTION_TIMEOUT_MS, 8000),
-      socketTimeoutMS: readPositiveInt(process.env.MONGODB_SOCKET_TIMEOUT_MS, 45000)
+      socketTimeoutMS: readPositiveInt(process.env.MONGODB_SOCKET_TIMEOUT_MS, 20000)
     };
 
-    cachedConnection = mongoose.connect(dbUri, {
-      ...mongoOptions
-    });
+    cachedConnection = mongoose.connect(dbUri, mongoOptions);
   }
 
   try {
-    await cachedConnection;
+    await withTimeout(cachedConnection, 10000, 'Conexión inicial MongoDB');
+    if (mongoose.connection.readyState !== 1) {
+      cachedConnection = null;
+      throw new Error('La conexión a MongoDB no quedó en estado activo');
+    }
     console.log('✅ [DB] MongoDB conectado exitosamente');
-    
+
     // Ejecutar migración de contraseñas en segundo plano sin bloquear la solicitud actual
     if (!isMigrationRun) {
       isMigrationRun = true;
       migratePlaintextPasswords().catch(err => console.error('❌ Error en migración:', err));
     }
   } catch (error) {
-    cachedConnection = null; // Resetear la promesa fallida en caso de error para permitir reintentos
+    cachedConnection = null;
     throw error;
   }
 
@@ -279,10 +329,10 @@ app.use('/api', async (req, res, next) => {
     await connectToDatabase();
     next();
   } catch (err) {
-    console.error('❌ Error de conexión a la base de datos en middleware /api:', err);
-    res.status(500).json({ 
-      success: false, 
-      message: 'Error de conexión con la base de datos' 
+    console.error('❌ Error de conexión a la base de datos en middleware /api:', err?.message || err);
+    res.status(503).json({
+      success: false,
+      message: 'Servicio de base de datos temporalmente no disponible. Reintenta en unos segundos.'
     });
   }
 });
@@ -741,29 +791,36 @@ app.use((err, req, res, next) => {
   });
 });
 
-// Iniciar servidor
+// Iniciar servidor y WebSockets SOLO en modo local/tradicional (en Vercel Serverless no aplica)
 const PORT = process.env.PORT || 3000;
-const server = http.createServer(app);
-
-// Configurar WebSockets
-const wss = new WebSocket.Server({ server });
-
-// Map para guardar las conexiones activas por userId y estados
 const clients = new Map();
 const userStatuses = new Map();
 
-chatRoutes.sendWebSocketToUser = (userId, messageType, payload) => {
-  const wsClient = clients.get(userId);
-  if (wsClient && wsClient.readyState === WebSocket.OPEN) {
-    wsClient.send(JSON.stringify({ type: messageType, ...payload }));
-  }
-};
+function broadcastStatus(userId, status) {
+  const data = JSON.stringify({ type: 'user_status_update', userId, status });
+  clients.forEach((clientWs) => {
+    if (clientWs.readyState === WebSocket.OPEN) {
+      clientWs.send(data);
+    }
+  });
+}
 
-chatRoutes.broadcastWSStatus = (userId, status) => {
-  broadcastStatus(userId, status);
-};
+if (require.main === module) {
+  const server = http.createServer(app);
+  const wss = new WebSocket.Server({ server });
 
-wss.on('connection', (ws) => {
+  chatRoutes.sendWebSocketToUser = (userId, messageType, payload) => {
+    const wsClient = clients.get(userId);
+    if (wsClient && wsClient.readyState === WebSocket.OPEN) {
+      wsClient.send(JSON.stringify({ type: messageType, ...payload }));
+    }
+  };
+
+  chatRoutes.broadcastWSStatus = (userId, status) => {
+    broadcastStatus(userId, status);
+  };
+
+  wss.on('connection', (ws) => {
   let authenticatedUserId = null;
 
   ws.on('message', async (messageData) => {
@@ -910,24 +967,13 @@ wss.on('connection', (ws) => {
   });
 });
 
-function broadcastStatus(userId, status) {
-    const data = JSON.stringify({ type: 'user_status_update', userId, status });
-    clients.forEach((clientWs) => {
-        if (clientWs.readyState === WebSocket.OPEN) {
-            clientWs.send(data);
-        }
-    });
-}
-
-// Solo exportar para Vercel, sino iniciar servidor local
-if (require.main === module) {
   // Modo desarrollo local
   server.listen(PORT, () => {
     console.log(`🚀 Servidor HTTP/WS corriendo en puerto ${PORT}`);
     console.log(`📡 Health check: http://localhost:${PORT}/api/health`);
   });
 } else {
-  // Exportar para Vercel
+  // Exportar para Vercel Serverless (sin crear HTTP/WS server ni handles abiertos)
   module.exports = app;
 }
 

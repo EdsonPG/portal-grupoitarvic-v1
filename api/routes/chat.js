@@ -107,7 +107,24 @@ const authenticateToken = (req, res, next) => {
 // ==========================================
 router.get('/stream', authenticateToken, async (req, res) => {
   const userId = req.user.userId;
-  
+
+  // En Vercel Serverless, los streams SSE infinitos provocan Vercel Runtime Timeout (300s).
+  // Responder y cerrar de inmediato para indicar al cliente que use polling REST.
+  if (process.env.VERCEL) {
+    try {
+      await User.updateOne({ userId }, { $set: { chatStatus: 'online' } });
+    } catch (dbErr) {
+      console.warn('Advertencia actualizando chatStatus en /stream (serverless):', dbErr?.message);
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(200).json({
+      success: true,
+      mode: 'polling',
+      userId,
+      message: 'SSE deshabilitado en entorno serverless; usa polling REST'
+    });
+  }
+
   // Set SSE headers
   res.writeHead(200, {
     'Content-Type': 'text/event-stream',

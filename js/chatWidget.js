@@ -50,17 +50,34 @@ class ChatWidget {
         // Start real-time connection manager (mutually exclusive)
         this.wsFallbackTimer = null;
         this.sseAbortController = null;
+        this._loadingUnread = false;
+        this._pollingActiveChat = false;
+        this._pollingStatuses = false;
         setTimeout(() => this.initRealTime(), 800);
 
-        // Polling unread counts (más rápido en producción)
+        // Polling optimizado para Vercel Serverless (sin solapamientos y pausado si la pestaña está oculta)
         const isProduction = window.location.hostname.includes('vercel.app') || window.location.hostname.includes('grupoitarvic.com');
-        setInterval(() => this.loadUnreadCounts(), isProduction ? 5000 : 30000);
+        setInterval(() => {
+            if (!document.hidden) this.loadUnreadCounts();
+        }, isProduction ? 15000 : 30000);
         
-        // Fallback polling for active chat messages
-        setInterval(() => this.pollActiveChat(), isProduction ? 2000 : 8000);
+        // Polling de conversación activa (solo cuando el panel está abierto)
+        setInterval(() => {
+            if (!document.hidden && this.isOpen && this.currentContextId) this.pollActiveChat();
+        }, isProduction ? 4000 : 8000);
 
-        // Fallback polling for user statuses (cada 5 segundos)
-        setInterval(() => this.pollUserStatuses(), 5000);
+        // Polling de estados de usuario (solo cuando el panel está abierto)
+        setInterval(() => {
+            if (!document.hidden && this.isOpen) this.pollUserStatuses();
+        }, 20000);
+
+        // Refrescar no leídos al volver a la pestaña
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden && localStorage.getItem('arvic_token')) {
+                this.loadUnreadCounts();
+                if (this.isOpen && this.currentContextId) this.pollActiveChat();
+            }
+        });
     }
 
     initDOM() {
@@ -269,8 +286,13 @@ class ChatWidget {
     initRealTime() {
         const isProduction = window.location.hostname.includes('vercel.app') || window.location.hostname.includes('grupoitarvic.com');
         if (isProduction) {
-            console.log('Modo Producción: Priorizando SSE (Server-Sent Events).');
-            this.initSSE();
+            // En Vercel Serverless los streams SSE infinitos generan timeouts de 300s.
+            // Usamos polling REST optimizado + sincronización inicial de estado.
+            console.log('Modo Producción (Serverless): Usando polling REST optimizado sin stream SSE persistente.');
+            this.sseConnected = false;
+            if (this.statusSelect) {
+                this.updateMyStatus(this.statusSelect.value);
+            }
             return;
         }
 
@@ -331,6 +353,13 @@ class ChatWidget {
                         if (!signal.aborted) this._connectSSE(url);
                     }, 5000);
                 }
+                return;
+            }
+
+            // Si el backend respondió JSON (modo serverless / polling), no mantener ni reintentar SSE
+            const contentType = response.headers.get('content-type') || '';
+            if (contentType.includes('application/json')) {
+                this.sseConnected = false;
                 return;
             }
 
@@ -587,15 +616,17 @@ class ChatWidget {
     }
 
     async pollActiveChat() {
-        if (!this.isOpen || !this.currentContextId) return;
+        if (!this.isOpen || !this.currentContextId || this._pollingActiveChat || document.hidden) return;
+        if (!localStorage.getItem('arvic_token')) return;
         
-        const isVercel = window.location.hostname.includes('vercel.app');
-        if (!isVercel) {
-            // Don't poll if SSE or WebSocket is healthy on non-Vercel environments
+        const isProduction = window.location.hostname.includes('vercel.app') || window.location.hostname.includes('grupoitarvic.com');
+        if (!isProduction) {
+            // Don't poll if SSE or WebSocket is healthy on local environments
             if (this.ws && this.ws.readyState === WebSocket.OPEN) return;
             if (this.sseConnected) return;
         }
 
+        this._pollingActiveChat = true;
         try {
             const currentUserId = this.currentUser.userId || this.currentUser.id;
             const history = await window.PortalDB.getChatHistory(this.currentContextId);
@@ -710,15 +741,19 @@ class ChatWidget {
             }
         } catch(e) {
             console.error('Error en pollActiveChat:', e);
+        } finally {
+            this._pollingActiveChat = false;
         }
     }
 
     async pollUserStatuses() {
-        if (!this.isOpen) return; // Sólo pollear si el chat está abierto para ahorrar recursos
+        if (!this.isOpen || this._pollingStatuses || document.hidden) return; // Sólo pollear si el chat está abierto y visible
+        if (!localStorage.getItem('arvic_token')) return;
+        this._pollingStatuses = true;
         try {
             const response = await fetch(`${this.apiBase}/api/chat/statuses`, {
                 headers: {
-                    'Authorization': `Bearer ${this.token}`
+                    'Authorization': `Bearer ${localStorage.getItem('arvic_token') || this.token}`
                 }
             });
             const result = await response.json();
@@ -732,6 +767,8 @@ class ChatWidget {
             }
         } catch (e) {
             console.error('Error al pollear estados de usuario:', e);
+        } finally {
+            this._pollingStatuses = false;
         }
     }
 
@@ -818,7 +855,9 @@ class ChatWidget {
     // UNREAD COUNTS
     // ========================================
     async loadUnreadCounts() {
-        if (!this.currentUser) return;
+        if (!this.currentUser || this._loadingUnread) return;
+        if (!localStorage.getItem('arvic_token')) return;
+        this._loadingUnread = true;
         try {
             const currentUserId = this.currentUser.userId || this.currentUser.id;
             const result = await window.PortalDB.getUnreadChatCounts(currentUserId);
@@ -835,7 +874,11 @@ class ChatWidget {
             if (this.contactsList.children.length > 0) {
                 this.renderContacts(this.contacts);
             }
-        } catch (e) { console.error('Error loading unread counts:', e); }
+        } catch (e) {
+            console.error('Error loading unread counts:', e);
+        } finally {
+            this._loadingUnread = false;
+        }
     }
 
     updateHeaderBadge() {
