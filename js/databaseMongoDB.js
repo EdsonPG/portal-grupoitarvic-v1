@@ -3691,6 +3691,19 @@ async getTarifario() {
         }
     }
 
+    async getTicketBreakdown(ticketCode) {
+        try {
+            const res = await fetch(`${this.API_URL}/tickets/${encodeURIComponent(ticketCode)}/breakdown`, {
+                method: 'GET',
+                headers: this.getHeaders()
+            });
+            return await res.json();
+        } catch (error) {
+            console.error('Error getTicketBreakdown:', error);
+            return { success: false, message: error.message || 'Error consultando desglose del ticket' };
+        }
+    }
+
     getPendingTicketsTemplateUrl() {
         const token = this.token || localStorage.getItem('arvic_token') || sessionStorage.getItem('arvic_token') || '';
         const query = token ? `?token=${encodeURIComponent(token)}` : '';

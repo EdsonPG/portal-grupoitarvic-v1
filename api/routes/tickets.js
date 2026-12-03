@@ -6,6 +6,7 @@ const Report = require('../models/Report');
 const Company = require('../models/Company');
 const Support = require('../models/Support');
 const Project = require('../models/Project');
+const Module = require('../models/Module');
 const User = require('../models/User');
 const { isAnyAdmin, isOperationalAdmin, getAssignedCompanyIds } = require('../utils/roleScope');
 
@@ -545,10 +546,11 @@ async function computeTicketHoursMap(scopeFilter = {}) {
     status: { $ne: 'Rechazado' },
     hours: { $gt: 0 }
   })
-    .select('ticket description hours companyId supportId projectId assignmentId status')
+    .select('ticket description hours userId companyId supportId projectId assignmentId status')
     .lean();
 
   const hoursMap = {};
+  const userSets = {};
   for (const r of reports) {
     const code = extractReportTicketCode(r);
     if (!code) continue;
@@ -558,13 +560,17 @@ async function computeTicketHoursMap(scopeFilter = {}) {
         ticketCode: code,
         totalHours: 0,
         activitiesCount: 0,
+        consultantsCount: 0,
         draftHours: 0,
         submittedHours: 0
       };
+      userSets[norm] = new Set();
     }
     const hrs = Number(r.hours) || 0;
     hoursMap[norm].totalHours = Number((hoursMap[norm].totalHours + hrs).toFixed(2));
     hoursMap[norm].activitiesCount += 1;
+    if (r.userId) userSets[norm].add(r.userId);
+    hoursMap[norm].consultantsCount = userSets[norm].size;
     if (r.status === 'Borrador') {
       hoursMap[norm].draftHours = Number((hoursMap[norm].draftHours + hrs).toFixed(2));
     } else {
@@ -672,11 +678,12 @@ router.get('/', async (req, res) => {
 
     const enriched = tickets.map(t => {
       const norm = normalizeTicketCode(t.ticketCode);
-      const stats = hoursMap[norm] || { totalHours: 0, activitiesCount: 0, draftHours: 0, submittedHours: 0 };
+      const stats = hoursMap[norm] || { totalHours: 0, activitiesCount: 0, consultantsCount: 0, draftHours: 0, submittedHours: 0 };
       return {
         ...t,
         accumulatedHours: stats.totalHours,
         activitiesCount: stats.activitiesCount,
+        consultantsCount: stats.consultantsCount || 0,
         draftHours: stats.draftHours,
         submittedHours: stats.submittedHours
       };
@@ -690,6 +697,185 @@ router.get('/', async (req, res) => {
   } catch (error) {
     console.error('❌ Error listando tickets pendientes:', error);
     res.status(500).json({ success: false, message: error.message || 'Error cargando tickets' });
+  }
+});
+
+function escapeRegex(str) {
+  return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function cleanReportDescription(rawDesc) {
+  return String(rawDesc || '')
+    .replace(/^\[TICKET:[^\]]*\]\s*/i, '')
+    .trim();
+}
+
+// GET /api/tickets/:ticketCode/breakdown — Desglose completo por consultor, fecha y actividad
+router.get('/:ticketCode/breakdown', async (req, res) => {
+  if (!isAnyAdmin(req)) {
+    return res.status(403).json({ success: false, message: 'Acceso denegado: Se requiere rol de administrador' });
+  }
+
+  try {
+    const rawCode = decodeURIComponent(req.params.ticketCode || '').trim();
+    if (!rawCode) {
+      return res.status(400).json({ success: false, message: 'Código de ticket requerido' });
+    }
+    const normCode = normalizeTicketCode(rawCode);
+    const exactRx = new RegExp(`^\\s*${escapeRegex(rawCode)}\\s*$`, 'i');
+    const legacyPrefixRx = new RegExp(`^\\[TICKET:\\s*${escapeRegex(rawCode)}\\s*\\]`, 'i');
+
+    const reportQuery = {
+      status: { $ne: 'Rechazado' },
+      hours: { $gt: 0 },
+      $or: [
+        { ticket: exactRx },
+        { description: legacyPrefixRx }
+      ]
+    };
+
+    const ticketQuery = { ticketCodeNormalized: normCode };
+
+    if (isOperationalAdmin(req)) {
+      const assignedCompanies = await getAssignedCompanyIds(req);
+      reportQuery.companyId = { $in: assignedCompanies };
+      ticketQuery.$or = [
+        { companyId: { $in: assignedCompanies } },
+        { companyId: null }
+      ];
+    }
+
+    const [ticketDoc, rawReports, users, companies, supports, projects, modules] = await Promise.all([
+      PendingTicket.findOne(ticketQuery).lean(),
+      Report.find(reportQuery)
+        .select('reportId userId assignmentId assignmentType companyId supportId projectId moduleId description title ticket rowId hours date status createdAt evidence.name')
+        .sort({ date: -1, createdAt: -1 })
+        .lean(),
+      User.find({}).select('userId name email role').lean(),
+      Company.find({}).select('companyId name').lean(),
+      Support.find({}).select('supportId name').lean(),
+      Project.find({}).select('projectId name').lean(),
+      Module.find({}).select('moduleId name').lean()
+    ]);
+
+    // Filtrar con la misma función exacta de normalización por si hubo variaciones de espacios/mayúsculas
+    const reports = rawReports.filter(r => normalizeTicketCode(extractReportTicketCode(r)) === normCode);
+
+    const userMap = Object.fromEntries(users.map(u => [u.userId, u]));
+    const compMap = Object.fromEntries(companies.map(c => [c.companyId, c.name]));
+    const supMap = Object.fromEntries(supports.map(s => [s.supportId, s.name]));
+    const prjMap = Object.fromEntries(projects.map(p => [p.projectId, p.name]));
+    const modMap = Object.fromEntries(modules.map(m => [m.moduleId, m.name]));
+
+    const byConsultantMap = {};
+    let totalHours = 0;
+    let approvedHours = 0;
+    let validatedHours = 0;
+    let pendingHours = 0;
+    let draftHours = 0;
+
+    const activities = reports.map(r => {
+      const hrs = Number(r.hours) || 0;
+      const status = r.status || 'Pendiente';
+      totalHours = Number((totalHours + hrs).toFixed(2));
+
+      if (status === 'Aprobado') approvedHours = Number((approvedHours + hrs).toFixed(2));
+      else if (status === 'Validado') validatedHours = Number((validatedHours + hrs).toFixed(2));
+      else if (status === 'Borrador') draftHours = Number((draftHours + hrs).toFixed(2));
+      else pendingHours = Number((pendingHours + hrs).toFixed(2));
+
+      const u = userMap[r.userId];
+      const userName = u?.name || r.userId || 'Sin asignar';
+
+      if (!byConsultantMap[r.userId]) {
+        byConsultantMap[r.userId] = {
+          userId: r.userId,
+          userName,
+          totalHours: 0,
+          activitiesCount: 0,
+          approvedHours: 0,
+          validatedHours: 0,
+          pendingHours: 0,
+          draftHours: 0
+        };
+      }
+      const cEntry = byConsultantMap[r.userId];
+      cEntry.totalHours = Number((cEntry.totalHours + hrs).toFixed(2));
+      cEntry.activitiesCount += 1;
+      if (status === 'Aprobado') cEntry.approvedHours = Number((cEntry.approvedHours + hrs).toFixed(2));
+      else if (status === 'Validado') cEntry.validatedHours = Number((cEntry.validatedHours + hrs).toFixed(2));
+      else if (status === 'Borrador') cEntry.draftHours = Number((cEntry.draftHours + hrs).toFixed(2));
+      else cEntry.pendingHours = Number((cEntry.pendingHours + hrs).toFixed(2));
+
+      const serviceName = r.supportId
+        ? (supMap[r.supportId] || 'Soporte')
+        : (r.projectId ? (prjMap[r.projectId] || 'Proyecto') : (r.assignmentType === 'task' ? 'Tarea' : 'General'));
+
+      const evidenceList = Array.isArray(r.evidence) ? r.evidence : [];
+      const cleanDesc = cleanReportDescription(r.description) || String(r.title || '').trim() || 'Sin descripción';
+
+      return {
+        reportId: r.reportId,
+        date: r.date,
+        userId: r.userId,
+        userName,
+        companyId: r.companyId,
+        companyName: compMap[r.companyId] || '—',
+        assignmentType: r.assignmentType || 'support',
+        serviceName,
+        moduleName: modMap[r.moduleId] || r.moduleId || '',
+        hours: hrs,
+        status,
+        description: cleanDesc,
+        evidenceCount: evidenceList.length,
+        evidenceNames: evidenceList.map(e => e?.name || 'Archivo')
+      };
+    });
+
+    const byConsultant = Object.values(byConsultantMap)
+      .sort((a, b) => b.totalHours - a.totalHours)
+      .map(c => ({
+        ...c,
+        sharePercent: totalHours > 0 ? Math.round((c.totalHours / totalHours) * 100) : 0
+      }));
+
+    res.json({
+      success: true,
+      ticket: ticketDoc
+        ? {
+            ticketId: ticketDoc.ticketId,
+            ticketCode: ticketDoc.ticketCode,
+            title: ticketDoc.title || '',
+            description: ticketDoc.description || '',
+            companyName: ticketDoc.companyName || 'General',
+            serviceName: ticketDoc.serviceName || '',
+            priority: ticketDoc.priority || 'Media',
+            status: ticketDoc.status || 'Pendiente'
+          }
+        : {
+            ticketCode: rawCode,
+            title: '',
+            description: '',
+            companyName: activities[0]?.companyName || 'General',
+            serviceName: activities[0]?.serviceName || '',
+            priority: 'Media',
+            status: 'Pendiente'
+          },
+      summary: {
+        totalHours,
+        approvedHours,
+        validatedHours,
+        pendingHours,
+        draftHours,
+        activitiesCount: activities.length,
+        consultantsCount: byConsultant.length
+      },
+      byConsultant,
+      activities
+    });
+  } catch (error) {
+    console.error('❌ Error obteniendo desglose de ticket:', error);
+    res.status(500).json({ success: false, message: error.message || 'Error consultando desglose del ticket' });
   }
 });
 

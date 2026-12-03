@@ -16951,9 +16951,10 @@ function renderAdminPendingTicketsTable() {
     tbody.innerHTML = filtered.map(t => {
         const hrs = Number(t.accumulatedHours || 0);
         const acts = Number(t.activitiesCount || 0);
+        const safeCodeAttr = escapeAdminHtml(String(t.ticketCode || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
         const hrsBadge = hrs > 0
-            ? `<span style="background:#dbeafe; color:#1d4ed8; font-weight:700; padding:3px 8px; border-radius:999px; font-size:0.8rem;" title="${acts} registro(s) de actividad">${hrs.toFixed(1)} hrs (${acts})</span>`
-            : `<span style="color:#94a3b8; font-size:0.82rem;">0.0 hrs</span>`;
+            ? `<button type="button" onclick="openTicketBreakdownModal('${safeCodeAttr}')" style="background:#dbeafe; color:#1d4ed8; border:1px solid #bfdbfe; font-weight:700; padding:3px 9px; border-radius:999px; font-size:0.8rem; cursor:pointer;" title="Clic para ver desglose (${acts} actividad${acts === 1 ? '' : 'es'})"><i class="fa-solid fa-chart-pie" style="font-size:0.72rem;"></i> ${hrs.toFixed(1)} hrs (${acts})</button>`
+            : `<button type="button" onclick="openTicketBreakdownModal('${safeCodeAttr}')" style="background:transparent; border:1px dashed #cbd5e1; color:#94a3b8; padding:2px 8px; border-radius:999px; font-size:0.78rem; cursor:pointer;" title="Ver desglose">0.0 hrs</button>`;
 
         return `
             <tr>
@@ -17349,9 +17350,13 @@ function renderPagePendingTicketsTable() {
     tbody.innerHTML = filtered.map(t => {
         const hrs = Number(t.accumulatedHours || 0);
         const acts = Number(t.activitiesCount || 0);
+        const consCount = Number(t.consultantsCount || 0);
+        const safeCodeAttr = escapeAdminHtml(String(t.ticketCode || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
         const hrsBadge = hrs > 0
-            ? `<span style="background:#dbeafe; color:#1d4ed8; font-weight:700; padding:3px 9px; border-radius:999px; font-size:0.8rem;" title="${acts} registro(s) de actividad">${hrs.toFixed(1)} hrs (${acts})</span>`
-            : `<span style="color:#94a3b8; font-size:0.82rem;">0.0 hrs</span>`;
+            ? `<button type="button" onclick="openTicketBreakdownModal('${safeCodeAttr}')" style="background:#dbeafe; color:#1d4ed8; border:1px solid #bfdbfe; font-weight:700; padding:4px 10px; border-radius:999px; font-size:0.79rem; cursor:pointer; display:inline-flex; align-items:center; gap:5px; transition:all 0.15s;" title="Clic para ver desglose (${acts} actividad${acts === 1 ? '' : 'es'}${consCount > 0 ? ', ' + consCount + ' consultor' + (consCount === 1 ? '' : 'es') : ''})">
+                <i class="fa-solid fa-chart-pie" style="font-size:0.72rem;"></i> ${hrs.toFixed(1)} hrs (${acts})
+               </button>`
+            : `<button type="button" onclick="openTicketBreakdownModal('${safeCodeAttr}')" style="background:transparent; border:1px dashed #cbd5e1; color:#94a3b8; padding:3px 9px; border-radius:999px; font-size:0.78rem; cursor:pointer;" title="Ver desglose del ticket">0.0 hrs</button>`;
 
         const prioColor = t.priority === 'Alta'
             ? 'background:#fee2e2; color:#b91c1c;'
@@ -17391,8 +17396,11 @@ function renderPagePendingTicketsTable() {
                         <option value="Cerrado" ${t.status === 'Cerrado' ? 'selected' : ''}>Cerrado</option>
                     </select>
                 </td>
-                <td style="text-align:center;">
-                    <button type="button" onclick="deletePagePendingTicket('${escapeAdminHtml(t.ticketId)}', '${escapeAdminHtml(t.ticketCode)}')" style="background:none; border:none; color:#ef4444; cursor:pointer; padding:4px 8px; font-size:0.95rem;" title="Eliminar ticket">
+                <td style="text-align:center; white-space:nowrap;">
+                    <button type="button" onclick="openTicketBreakdownModal('${safeCodeAttr}')" style="background:none; border:none; color:#0284c7; cursor:pointer; padding:4px 7px; font-size:0.95rem;" title="Ver desglose de horas por consultor y actividad">
+                        <i class="fa-solid fa-list-check"></i>
+                    </button>
+                    <button type="button" onclick="deletePagePendingTicket('${escapeAdminHtml(t.ticketId)}', '${safeCodeAttr}')" style="background:none; border:none; color:#ef4444; cursor:pointer; padding:4px 7px; font-size:0.95rem;" title="Eliminar ticket">
                         <i class="fa-solid fa-trash-can"></i>
                     </button>
                 </td>
@@ -17476,7 +17484,337 @@ async function deletePagePendingTicket(ticketId, ticketCode) {
     }
 }
 
+let _activeTicketBreakdownState = null;
+
+async function openTicketBreakdownModal(ticketCode) {
+    if (!ticketCode) return;
+
+    let modal = document.getElementById('ticketBreakdownModal');
+    if (modal) modal.remove();
+
+    const isDark = document.body.classList.contains('dark-mode') || document.documentElement.getAttribute('data-theme') === 'dark';
+    const bgCard = isDark ? '#111827' : '#ffffff';
+    const subBg = isDark ? '#1e293b' : '#f8fafc';
+    const textCol = isDark ? '#f8fafc' : '#0f172a';
+    const mutedCol = isDark ? '#94a3b8' : '#64748b';
+    const borderCol = isDark ? '#334155' : '#e2e8f0';
+
+    modal = document.createElement('div');
+    modal.id = 'ticketBreakdownModal';
+    modal.style.cssText = 'position:fixed; inset:0; z-index:110000; background:rgba(15,23,42,0.68); backdrop-filter:blur(4px); display:flex; align-items:center; justify-content:center; padding:18px; box-sizing:border-box;';
+
+    const closeModalFn = () => {
+        document.removeEventListener('keydown', onEscKey);
+        modal.remove();
+        _activeTicketBreakdownState = null;
+    };
+    const onEscKey = (e) => {
+        if (e.key === 'Escape') closeModalFn();
+    };
+    document.addEventListener('keydown', onEscKey);
+    modal.addEventListener('click', (e) => {
+        if (e.target === modal) closeModalFn();
+    });
+
+    modal.innerHTML = `
+        <div style="background:${bgCard}; color:${textCol}; border:1px solid ${borderCol}; border-radius:16px; width:100%; max-width:980px; max-height:90vh; display:flex; flex-direction:column; overflow:hidden; box-shadow:0 26px 65px rgba(0,0,0,0.38);" onclick="event.stopPropagation()">
+            <div style="background:linear-gradient(135deg, #0f172a 0%, #1e3a5f 100%); color:#ffffff; padding:18px 22px; display:flex; justify-content:space-between; align-items:flex-start; gap:14px;">
+                <div style="min-width:0; flex:1;">
+                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                        <span style="background:rgba(56,189,248,0.2); border:1px solid rgba(56,189,248,0.45); color:#7dd3fc; padding:3px 10px; border-radius:8px; font-family:monospace; font-weight:700; font-size:0.9rem;">
+                            <i class="fa-solid fa-ticket"></i> ${escapeAdminHtml(ticketCode)}
+                        </span>
+                        <span id="tkBrkBadges" style="display:inline-flex; gap:6px; flex-wrap:wrap;"></span>
+                    </div>
+                    <h3 id="tkBrkTitle" style="margin:8px 0 0; font-size:1.08rem; font-weight:700; color:#ffffff; line-height:1.35;">Desglose de Horas y Actividades</h3>
+                    <p id="tkBrkSubtitle" style="margin:4px 0 0; font-size:0.82rem; color:#cbd5e1;"></p>
+                </div>
+                <button type="button" id="tkBrkCloseTopBtn" style="background:rgba(255,255,255,0.12); border:none; color:#ffffff; width:34px; height:34px; border-radius:8px; font-size:1.3rem; cursor:pointer; flex-shrink:0;" title="Cerrar">&times;</button>
+            </div>
+
+            <div id="tkBrkContent" style="padding:20px 22px; overflow-y:auto; flex:1;">
+                <div style="text-align:center; padding:42px 20px; color:${mutedCol};">
+                    <i class="fa-solid fa-spinner fa-spin" style="font-size:1.7rem; color:#0284c7;"></i>
+                    <p style="margin:10px 0 0; font-size:0.9rem;">Consultando desglose de actividades...</p>
+                </div>
+            </div>
+
+            <div style="padding:14px 22px; background:${subBg}; border-top:1px solid ${borderCol}; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+                <span id="tkBrkFooterNote" style="font-size:0.78rem; color:${mutedCol};">Los registros rechazados no se suman al acumulado.</span>
+                <div style="display:flex; gap:8px; align-items:center;">
+                    <button type="button" id="tkBrkExportCsvBtn" style="display:none; background:#0f766e; color:#ffffff; border:none; padding:8px 14px; border-radius:8px; font-size:0.83rem; font-weight:600; cursor:pointer; align-items:center; gap:6px;">
+                        <i class="fa-solid fa-file-csv"></i> Exportar Desglose (CSV)
+                    </button>
+                    <button type="button" id="tkBrkCloseBottomBtn" style="background:${isDark ? '#334155' : '#e2e8f0'}; color:${textCol}; border:none; padding:8px 16px; border-radius:8px; font-size:0.84rem; font-weight:600; cursor:pointer;">
+                        Cerrar
+                    </button>
+                </div>
+            </div>
+        </div>
+    `;
+
+    document.body.appendChild(modal);
+    modal.querySelector('#tkBrkCloseTopBtn')?.addEventListener('click', closeModalFn);
+    modal.querySelector('#tkBrkCloseBottomBtn')?.addEventListener('click', closeModalFn);
+
+    const res = await window.PortalDB.getTicketBreakdown(ticketCode);
+    const contentEl = document.getElementById('tkBrkContent');
+    if (!contentEl) return;
+
+    if (!res || !res.success) {
+        contentEl.innerHTML = `
+            <div style="text-align:center; padding:36px 20px; color:#ef4444;">
+                <i class="fa-solid fa-circle-exclamation" style="font-size:2rem; margin-bottom:10px;"></i>
+                <p style="margin:0; font-weight:600;">${escapeAdminHtml(res?.message || 'No se pudo cargar el desglose del ticket.')}</p>
+            </div>
+        `;
+        return;
+    }
+
+    const { ticket, summary, byConsultant = [], activities = [] } = res;
+    _activeTicketBreakdownState = { ticket, summary, byConsultant, activities, filterUserId: null, isDark };
+
+    const titleEl = document.getElementById('tkBrkTitle');
+    const subEl = document.getElementById('tkBrkSubtitle');
+    const badgesEl = document.getElementById('tkBrkBadges');
+    const exportBtn = document.getElementById('tkBrkExportCsvBtn');
+
+    if (titleEl) {
+        titleEl.textContent = ticket.title || `Ticket ${ticket.ticketCode}`;
+    }
+    if (subEl) {
+        const metaParts = [ticket.companyName || 'General'];
+        if (ticket.serviceName) metaParts.push(ticket.serviceName);
+        if (ticket.description && ticket.description.trim() && ticket.description.trim().toLowerCase() !== String(ticket.title || '').trim().toLowerCase()) {
+            subEl.innerHTML = `<div>${escapeAdminHtml(metaParts.join(' · '))}</div><div style="margin-top:4px; color:#94a3b8; font-size:0.8rem;">${escapeAdminHtml(ticket.description)}</div>`;
+        } else {
+            subEl.textContent = metaParts.join(' · ');
+        }
+    }
+    if (badgesEl) {
+        const stBg = ticket.status === 'Cerrado' ? '#dcfce7; color:#15803d;' : (ticket.status === 'En Proceso' ? '#dbeafe; color:#1d4ed8;' : '#fef3c7; color:#b45309;');
+        const prBg = ticket.priority === 'Alta' ? '#fee2e2; color:#b91c1c;' : (ticket.priority === 'Baja' ? '#f1f5f9; color:#475569;' : '#fef3c7; color:#b45309;');
+        badgesEl.innerHTML = `
+            <span style="background:${stBg} padding:2px 9px; border-radius:999px; font-size:0.74rem; font-weight:700;">${escapeAdminHtml(ticket.status || 'Pendiente')}</span>
+            <span style="background:${prBg} padding:2px 9px; border-radius:999px; font-size:0.74rem; font-weight:700;">Prioridad ${escapeAdminHtml(ticket.priority || 'Media')}</span>
+        `;
+    }
+    if (exportBtn && activities.length > 0) {
+        exportBtn.style.display = 'inline-flex';
+        exportBtn.onclick = () => exportTicketBreakdownCsv();
+    }
+
+    renderTicketBreakdownBody();
+}
+
+function toggleTicketBreakdownConsultantFilter(userId) {
+    if (!_activeTicketBreakdownState) return;
+    _activeTicketBreakdownState.filterUserId = (_activeTicketBreakdownState.filterUserId === userId) ? null : userId;
+    renderTicketBreakdownBody();
+}
+
+function renderTicketBreakdownBody() {
+    const contentEl = document.getElementById('tkBrkContent');
+    if (!contentEl || !_activeTicketBreakdownState) return;
+
+    const { summary, byConsultant, activities, filterUserId, isDark } = _activeTicketBreakdownState;
+    const subBg = isDark ? '#1e293b' : '#f8fafc';
+    const cardBg = isDark ? '#0f172a' : '#ffffff';
+    const textCol = isDark ? '#f8fafc' : '#0f172a';
+    const mutedCol = isDark ? '#94a3b8' : '#64748b';
+    const borderCol = isDark ? '#334155' : '#e2e8f0';
+
+    const formatDateMx = (d) => {
+        if (!d) return '—';
+        try {
+            const dt = new Date(d);
+            if (isNaN(dt.getTime())) return String(d).slice(0, 10);
+            return dt.toLocaleDateString('es-MX', { timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric' });
+        } catch (_) {
+            return String(d).slice(0, 10);
+        }
+    };
+
+    const statusBadgeHtml = (st) => {
+        const styles = {
+            'Aprobado': 'background:#dcfce7; color:#15803d;',
+            'Validado': 'background:#dbeafe; color:#1d4ed8;',
+            'Pendiente': 'background:#fef3c7; color:#b45309;',
+            'Resubmitted': 'background:#fef3c7; color:#b45309;',
+            'Borrador': 'background:#f1f5f9; color:#475569;'
+        };
+        const label = st === 'Resubmitted' ? 'Reenviado' : st;
+        return `<span style="${styles[st] || 'background:#f1f5f9; color:#475569;'} padding:2px 8px; border-radius:999px; font-size:0.73rem; font-weight:700; white-space:nowrap;">${escapeAdminHtml(label)}</span>`;
+    };
+
+    if (activities.length === 0) {
+        contentEl.innerHTML = `
+            <div style="text-align:center; padding:42px 20px; background:${subBg}; border:1px dashed ${borderCol}; border-radius:12px;">
+                <i class="fa-regular fa-clock" style="font-size:2.2rem; color:${mutedCol}; margin-bottom:10px;"></i>
+                <h4 style="margin:0 0 6px; font-size:0.98rem; color:${textCol};">Sin horas registradas todavía</h4>
+                <p style="margin:0; font-size:0.84rem; color:${mutedCol};">
+                    Cuando uno o más consultores seleccionen este ticket en su hoja de tiempo, aquí aparecerá el desglose por consultor, fecha y actividad.
+                </p>
+            </div>
+        `;
+        return;
+    }
+
+    const reviewHrs = Number(((summary.validatedHours || 0) + (summary.pendingHours || 0)).toFixed(2));
+    const filteredActivities = filterUserId
+        ? activities.filter(a => a.userId === filterUserId)
+        : activities;
+
+    const consultantCardsHtml = byConsultant.map(c => {
+        const isSelected = filterUserId === c.userId;
+        const safeUid = escapeAdminHtml(String(c.userId || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+        return `
+            <button type="button" onclick="toggleTicketBreakdownConsultantFilter('${safeUid}')" style="text-align:left; background:${isSelected ? (isDark ? '#1e3a8a' : '#eff6ff') : cardBg}; border:1.5px solid ${isSelected ? '#2563eb' : borderCol}; border-radius:11px; padding:12px 14px; cursor:pointer; transition:all 0.15s; width:100%; color:${textCol};">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
+                    <span style="font-weight:700; font-size:0.86rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+                        <i class="fa-solid fa-user-tie" style="color:#0284c7; margin-right:5px;"></i>${escapeAdminHtml(c.userName)}
+                    </span>
+                    <span style="font-weight:800; font-size:0.88rem; color:#0284c7; white-space:nowrap;">${Number(c.totalHours).toFixed(1)} hrs</span>
+                </div>
+                <div style="height:6px; background:${isDark ? '#334155' : '#e2e8f0'}; border-radius:999px; overflow:hidden; margin-bottom:6px;">
+                    <div style="height:100%; width:${Math.max(4, c.sharePercent)}%; background:linear-gradient(90deg, #0284c7, #2563eb); border-radius:999px;"></div>
+                </div>
+                <div style="display:flex; justify-content:space-between; font-size:0.74rem; color:${mutedCol};">
+                    <span>${c.activitiesCount} actividad${c.activitiesCount === 1 ? '' : 'es'}</span>
+                    <span>${c.sharePercent}% del total</span>
+                </div>
+            </button>
+        `;
+    }).join('');
+
+    const rowsHtml = filteredActivities.map(a => {
+        const safeRepId = escapeAdminHtml(String(a.reportId || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+        const evHtml = a.evidenceCount > 0
+            ? `<span style="background:#e0f2fe; color:#0369a1; padding:2px 7px; border-radius:999px; font-size:0.72rem; font-weight:700;" title="${escapeAdminHtml((a.evidenceNames || []).join(', '))}"><i class="fa-solid fa-paperclip"></i> ${a.evidenceCount}</span>`
+            : `<span style="color:${mutedCol}; font-size:0.75rem;">—</span>`;
+
+        return `
+            <tr style="border-bottom:1px solid ${borderCol};">
+                <td style="padding:10px 10px; font-size:0.81rem; white-space:nowrap; color:${mutedCol};">${escapeAdminHtml(formatDateMx(a.date))}</td>
+                <td style="padding:10px 10px; font-size:0.83rem; font-weight:600; white-space:nowrap;">${escapeAdminHtml(a.userName)}</td>
+                <td style="padding:10px 10px; font-size:0.8rem;">
+                    <div style="font-weight:600;">${escapeAdminHtml(a.serviceName || '—')}</div>
+                    ${a.moduleName ? `<div style="font-size:0.74rem; color:${mutedCol};">${escapeAdminHtml(a.moduleName)}</div>` : ''}
+                </td>
+                <td style="padding:10px 10px; font-size:0.82rem; line-height:1.4; max-width:300px;">${escapeAdminHtml(a.description)}</td>
+                <td style="padding:10px 10px; text-align:right; font-weight:800; font-size:0.85rem; color:#0284c7; white-space:nowrap;">${Number(a.hours).toFixed(1)} h</td>
+                <td style="padding:10px 10px; text-align:center;">${statusBadgeHtml(a.status)}</td>
+                <td style="padding:10px 10px; text-align:center; white-space:nowrap;">
+                    ${evHtml}
+                    ${a.reportId ? `<button type="button" onclick="viewReport('${safeRepId}')" style="background:none; border:none; color:#0284c7; cursor:pointer; padding:2px 6px; margin-left:4px; font-size:0.85rem;" title="Ver detalle y evidencia del reporte"><i class="fa-solid fa-eye"></i></button>` : ''}
+                </td>
+            </tr>
+        `;
+    }).join('');
+
+    contentEl.innerHTML = `
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:12px; margin-bottom:20px;">
+            <div style="background:${subBg}; border:1px solid ${borderCol}; border-radius:12px; padding:13px 15px;">
+                <div style="font-size:0.74rem; font-weight:700; text-transform:uppercase; color:${mutedCol};">Total Acumulado</div>
+                <div style="font-size:1.5rem; font-weight:800; color:#0284c7; margin-top:4px;">${Number(summary.totalHours).toFixed(1)} <span style="font-size:0.85rem; font-weight:600;">hrs</span></div>
+            </div>
+            <div style="background:${subBg}; border:1px solid ${borderCol}; border-radius:12px; padding:13px 15px;">
+                <div style="font-size:0.74rem; font-weight:700; text-transform:uppercase; color:${mutedCol};">Consultores</div>
+                <div style="font-size:1.5rem; font-weight:800; color:${textCol}; margin-top:4px;">${summary.consultantsCount}</div>
+            </div>
+            <div style="background:${subBg}; border:1px solid ${borderCol}; border-radius:12px; padding:13px 15px;">
+                <div style="font-size:0.74rem; font-weight:700; text-transform:uppercase; color:${mutedCol};">Actividades</div>
+                <div style="font-size:1.5rem; font-weight:800; color:${textCol}; margin-top:4px;">${summary.activitiesCount}</div>
+            </div>
+            <div style="background:${subBg}; border:1px solid ${borderCol}; border-radius:12px; padding:13px 15px;">
+                <div style="font-size:0.74rem; font-weight:700; text-transform:uppercase; color:${mutedCol};">Estado de Horas</div>
+                <div style="font-size:0.78rem; margin-top:6px; display:flex; flex-direction:column; gap:2px;">
+                    <span style="color:#16a34a; font-weight:700;">Aprobadas: ${Number(summary.approvedHours || 0).toFixed(1)} h</span>
+                    <span style="color:#d97706; font-weight:600;">En revisión: ${reviewHrs.toFixed(1)} h · Borrador: ${Number(summary.draftHours || 0).toFixed(1)} h</span>
+                </div>
+            </div>
+        </div>
+
+        <div style="margin-bottom:20px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px; flex-wrap:wrap;">
+                <h4 style="margin:0; font-size:0.9rem; font-weight:700; color:${textCol};">
+                    <i class="fa-solid fa-users" style="color:#0284c7; margin-right:6px;"></i>Desglose por Consultor
+                </h4>
+                ${filterUserId
+                    ? `<button type="button" onclick="toggleTicketBreakdownConsultantFilter(null)" style="background:#dbeafe; color:#1d4ed8; border:none; padding:4px 10px; border-radius:999px; font-size:0.75rem; font-weight:700; cursor:pointer;"><i class="fa-solid fa-filter-circle-xmark"></i> Mostrar todos</button>`
+                    : `<span style="font-size:0.76rem; color:${mutedCol};">Haz clic en un consultor para filtrar sus actividades</span>`
+                }
+            </div>
+            <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:10px;">
+                ${consultantCardsHtml}
+            </div>
+        </div>
+
+        <div>
+            <h4 style="margin:0 0 10px; font-size:0.9rem; font-weight:700; color:${textCol};">
+                <i class="fa-solid fa-list-ul" style="color:#0284c7; margin-right:6px;"></i>Bitácora de Actividades (${filteredActivities.length})
+            </h4>
+            <div style="border:1px solid ${borderCol}; border-radius:12px; overflow-x:auto;">
+                <table style="width:100%; border-collapse:collapse; background:${cardBg}; color:${textCol};">
+                    <thead>
+                        <tr style="background:${subBg}; border-bottom:1px solid ${borderCol}; text-align:left; font-size:0.74rem; text-transform:uppercase; color:${mutedCol};">
+                            <th style="padding:10px;">Fecha</th>
+                            <th style="padding:10px;">Consultor</th>
+                            <th style="padding:10px;">Servicio / Módulo</th>
+                            <th style="padding:10px;">Actividad</th>
+                            <th style="padding:10px; text-align:right;">Horas</th>
+                            <th style="padding:10px; text-align:center;">Estado</th>
+                            <th style="padding:10px; text-align:center;">Evidencia</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${rowsHtml}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    `;
+}
+
+function exportTicketBreakdownCsv() {
+    if (!_activeTicketBreakdownState) return;
+    const { ticket, activities } = _activeTicketBreakdownState;
+    const escCsv = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+    const header = ['Ticket', 'Fecha', 'Consultor', 'Empresa', 'Servicio', 'Modulo', 'Actividad', 'Horas', 'Estado', 'Evidencias'];
+    const lines = [header.map(escCsv).join(',')];
+
+    activities.forEach(a => {
+        const dateStr = a.date ? new Date(a.date).toISOString().split('T')[0] : '';
+        lines.push([
+            ticket.ticketCode,
+            dateStr,
+            a.userName,
+            a.companyName,
+            a.serviceName,
+            a.moduleName,
+            a.description,
+            Number(a.hours || 0).toFixed(2),
+            a.status,
+            a.evidenceCount || 0
+        ].map(escCsv).join(','));
+    });
+
+    const csvContent = '\uFEFF' + lines.join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `Desglose_Ticket_${String(ticket.ticketCode || 'ARVIC').replace(/[^a-zA-Z0-9_-]/g, '_')}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 window.renderTicketsAbiertosSection = renderTicketsAbiertosSection;
+window.openTicketBreakdownModal = openTicketBreakdownModal;
+window.toggleTicketBreakdownConsultantFilter = toggleTicketBreakdownConsultantFilter;
+window.exportTicketBreakdownCsv = exportTicketBreakdownCsv;
 window.togglePageExcelImportForm = togglePageExcelImportForm;
 window.updatePageImportServicesByCompany = updatePageImportServicesByCompany;
 window.togglePageNewTicketForm = togglePageNewTicketForm;
