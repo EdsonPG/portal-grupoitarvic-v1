@@ -467,11 +467,11 @@ class ARVICPDFExporter {
             
             const bottomMargin = 50;
 
-            // 1. Extraer datos editables
-            extraerDatosEditablesCorrectos();
+            // 1. Extraer datos editables sin contaminar window.editablePreviewData
+            const extractedRemanente = extraerDatosEditablesCorrectos() || window.editablePreviewData || {};
             
             // 2. Transformar datos (ahora retorna { soportes: [], proyectos: [] })
-            const transformed = this.transformRemanenteDataForPDF(window.editablePreviewData || {});
+            const transformed = this.transformRemanenteDataForPDF(extractedRemanente);
             
             console.log('📊 Datos transformados:', {
                 soportes: transformed.soportes?.length || 0,
@@ -635,15 +635,27 @@ class ARVICPDFExporter {
                 ];
                 
             case 'cliente-soporte':
-                return [
-                    tableWidth * 0.35, tableWidth * 0.25, tableWidth * 0.15, 
-                    tableWidth * 0.15, tableWidth * 0.10
-                ];
+                // Columnas: SOPORTE | ORIGEN | MÓDULO | TIEMPO | TARIFA | TOTAL (6 columnas)
+                return columnCount === 6
+                    ? [
+                        tableWidth * 0.28, tableWidth * 0.13, tableWidth * 0.17,
+                        tableWidth * 0.12, tableWidth * 0.14, tableWidth * 0.16
+                    ]
+                    : [
+                        tableWidth * 0.35, tableWidth * 0.25, tableWidth * 0.15,
+                        tableWidth * 0.15, tableWidth * 0.10
+                    ];
                 
             case 'proyecto-cliente':
-                return [
-                    tableWidth * 0.40, tableWidth * 0.20, tableWidth * 0.20, tableWidth * 0.20
-                ];
+                // Columnas: PROYECTO | ORIGEN | MÓDULO | TIEMPO | TOTAL (5 columnas)
+                return columnCount === 5
+                    ? [
+                        tableWidth * 0.32, tableWidth * 0.15, tableWidth * 0.21,
+                        tableWidth * 0.14, tableWidth * 0.18
+                    ]
+                    : [
+                        tableWidth * 0.40, tableWidth * 0.20, tableWidth * 0.20, tableWidth * 0.20
+                    ];
                 
             case 'remanente':
                 console.log('📊 Calculando anchos para 5 semanas');
@@ -692,8 +704,9 @@ drawTableHeaders(doc, headers, columnWidths, y) {
             headers: headers.length,
             widths: columnWidths.length
         });
-        // En lugar de fallar, ajustar columnWidths
-        const avgWidth = 270 / headers.length; // Ancho promedio
+        // En lugar de fallar, ajustar columnWidths al ancho imprimible exacto (257mm en A4 horizontal)
+        const printableWidth = 257;
+        const avgWidth = printableWidth / headers.length;
         columnWidths = Array(headers.length).fill(avgWidth);
         console.warn('⚠️  Usando anchos automáticos:', columnWidths);
     }
@@ -1695,9 +1708,9 @@ getCellValue(row, header) {
             
             // Sumar totales de todas las semanas
             for (let semana = 1; semana <= 5; semana++) {
-                const total = row[`total${semana}`] || '$0.00';
-                const numericTotal = parseFloat(total.replace(/[$,]/g, ''));
-                totalMonto += numericTotal;
+                const total = String(row[`total${semana}`] || '$0.00');
+                const numericTotal = parseFloat(total.replace(/[^0-9.-]/g, ''));
+                totalMonto += Number.isFinite(numericTotal) ? numericTotal : 0;
             }
         });
         
@@ -2128,7 +2141,7 @@ function extraerDatosEditablesCorrectos() {
     
     console.log(`✅ Datos finales: ${Object.keys(datosCorrectos).length} filas (${proyectosExistentes.length} proyectos preservados)`);
     
-    window.editablePreviewData = datosCorrectos;
+    // NO sobrescribir window.editablePreviewData con estructura plana del DOM (evita contaminar otros reportes PDF)
     return datosCorrectos;
 }
 
@@ -2545,13 +2558,11 @@ if (originalGenerateReportPreview) {
     window.generateReportPreview = function(...args) {
         const result = originalGenerateReportPreview.apply(this, args);
         
-        // Habilitar botón PDF después de vista previa exitosa
+        // Habilitar botón PDF solo si la vista previa realmente tiene tabla de datos (no estado vacío)
         setTimeout(() => {
             const previewPanel = document.getElementById('reportPreviewPanel');
-            if (previewPanel && previewPanel.innerHTML.trim() !== '') {
-                updatePDFButtonState(true);
-                console.log('✅ Vista previa generada - Botón PDF habilitado');
-            }
+            const hasTable = Boolean(previewPanel && previewPanel.querySelector('table'));
+            updatePDFButtonState(hasTable);
         }, 500);
         
         return result;

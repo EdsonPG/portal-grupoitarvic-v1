@@ -34,8 +34,11 @@ class BillingModule {
     async init() {
         console.log('🏦 Inicializando Módulo de Facturación y Conciliación...');
         await this.populateCompanies();
-        this.setupPeriodSelector();
-        this.setupEventListeners();
+        if (!this._eventsBound) {
+            this.setupPeriodSelector();
+            this.setupEventListeners();
+            this._eventsBound = true;
+        }
         
         // Ejecutar conciliación inicial con la primera empresa y periodo actual
         setTimeout(() => {
@@ -357,7 +360,7 @@ class BillingModule {
             if (res && res.success) {
                 window.NotificationUtils?.success?.('Tarifa actualizada; recalculando conciliación...');
                 if (typeof window.loadAllData === 'function') await window.loadAllData();
-                await this.generatePreview();
+                await this.executeReconcilePreview();
             } else {
                 window.NotificationUtils?.error?.(res?.message || 'No se pudo actualizar la tarifa');
             }

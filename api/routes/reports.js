@@ -459,9 +459,9 @@ router.post('/', async (req, res) => {
     if (reportData.date && reportData.hours) {
       const targetDate = new Date(reportData.date);
       const startOfDay = new Date(targetDate);
-      startOfDay.setHours(0, 0, 0, 0);
+      startOfDay.setUTCHours(0, 0, 0, 0);
       const endOfDay = new Date(targetDate);
-      endOfDay.setHours(23, 59, 59, 999);
+      endOfDay.setUTCHours(23, 59, 59, 999);
 
       // 1. Detectar doble clic inmediato (mismo usuario, asignación, fila/rowId, fecha, horas y descripción en los últimos 6 segundos)
       const sixSecondsAgo = new Date(Date.now() - 6000);
@@ -509,8 +509,80 @@ router.post('/', async (req, res) => {
 
       if (duplicateReport && (duplicateReport.status === 'Borrador' || reportData.status === 'Borrador')) {
           const previousStatus = duplicateReport.status;
+          const nextStatus = reportData.status || duplicateReport.status;
+          const nextHours = Number(reportData.hours);
+          const nextDesc = reportData.description !== undefined ? reportData.description : duplicateReport.description;
+          const nextEvidence = Array.isArray(reportData.evidence) ? reportData.evidence : duplicateReport.evidence;
+
+          // Validar límite de 24h diarias excluyendo las horas anteriores de este mismo borrador
+          const otherDayReports = await Report.find({
+            userId: reportData.userId,
+            reportId: { $ne: duplicateReport.reportId },
+            date: { $gte: startOfDay, $lte: endOfDay },
+            status: { $ne: 'Rechazado' }
+          }).select('hours').lean();
+          const otherDayHours = otherDayReports.reduce((sum, r) => sum + (Number(r.hours) || 0), 0);
+          if (otherDayHours + nextHours > 24) {
+            return res.status(400).json({
+              success: false,
+              message: `El total de horas acumuladas para esta fecha (${otherDayHours}h registradas + ${nextHours}h = ${otherDayHours + nextHours}h) excede el límite máximo de 24 horas diarias.`
+            });
+          }
+
+          // Reglas operativas de consultor al actualizar/enviar borrador
+          const dateStrISO = String(reportData.reportDate || reportData.date || duplicateReport.date?.toISOString?.() || '').split('T')[0];
+          const weekStartStr = getWeekStartFromDateStr(dateStrISO);
+          const weekPerm = weekStartStr
+            ? await TimesheetPermission.findOne({ userId: reportData.userId, weekStart: weekStartStr }).lean()
+            : null;
+
+          if (!isAdmin(req)) {
+            if (isWeekendDateStr(dateStrISO) && !(weekPerm && weekPerm.allowWeekend)) {
+              return res.status(403).json({
+                success: false,
+                message: 'La captura en sábado y domingo está bloqueada por defecto. Solicita permiso de fin de semana al Administrador.'
+              });
+            }
+            if (nextStatus !== 'Borrador' && nextHours > 0) {
+              const cleanDesc = String(nextDesc || '').replace(/^\[TICKET:.*?\]\s*/i, '').trim();
+              const hasValidEvidence = Array.isArray(nextEvidence) && nextEvidence.some(ev => ev && ev.url);
+              if (!cleanDesc) {
+                return res.status(400).json({
+                  success: false,
+                  message: 'Debes capturar la descripción/detalle de actividades antes de enviar horas a revisión.'
+                });
+              }
+              if (!hasValidEvidence) {
+                return res.status(400).json({
+                  success: false,
+                  message: 'Debes adjuntar al menos un archivo o captura de evidencia antes de enviar horas a revisión.'
+                });
+              }
+              const weekEndStr = addDaysUTC(weekStartStr, 6);
+              const hasRejectedInWeek = await Report.exists({
+                userId: reportData.userId,
+                date: {
+                  $gte: new Date(`${weekStartStr}T00:00:00.000Z`),
+                  $lte: new Date(`${weekEndStr}T23:59:59.999Z`)
+                },
+                status: 'Rechazado'
+              });
+              if (!hasRejectedInWeek) {
+                const win = evaluateSubmissionWindow(weekStartStr, weekPerm);
+                if (!win.canSubmit) {
+                  return res.status(403).json({
+                    success: false,
+                    code: win.isBeforeFriday ? 'BEFORE_FRIDAY' : 'WEEK_EXPIRED',
+                    message: win.reason
+                  });
+                }
+                if (win.isLate) duplicateReport.isLateSubmission = true;
+              }
+            }
+          }
+
           console.log(`📝 Actualizando borrador existente de la misma fila: ${duplicateReport.reportId}`);
-          duplicateReport.hours = Number(reportData.hours);
+          duplicateReport.hours = nextHours;
           if (reportData.description !== undefined) duplicateReport.description = reportData.description;
           if (reportData.title !== undefined) duplicateReport.title = reportData.title;
           if (reportData.ticket !== undefined) duplicateReport.ticket = reportData.ticket;
@@ -1261,6 +1333,12 @@ router.put('/:id', async (req, res) => {
         updates.preApprovedAt = null;
       }
     } else if (!isSuperAdmin(req)) {
+      if (['Aprobado', 'Validado'].includes(existingReport.status)) {
+        return res.status(403).json({
+          success: false,
+          message: 'No puedes modificar un reporte que ya fue validado o aprobado.'
+        });
+      }
       delete updates.userId;
       delete updates.feedback;
 

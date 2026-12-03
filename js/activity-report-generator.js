@@ -36,9 +36,7 @@ class ActivityReportGenerator {
                 if (!projectName && resolved.projectName) projectName = resolved.projectName;
                 if (!clientName && resolved.clientName) clientName = resolved.clientName;
 
-                const ticketId = entry.ticket && entry.ticket.trim() 
-                    ? entry.ticket.trim() 
-                    : this._generateTicketId(entry.assignmentId, ts.weekStart);
+                const rowTicket = entry.ticket && entry.ticket.trim() ? entry.ticket.trim() : '';
                 let daysWorked = 0;
                 for (let i = 0; i < 7; i++) {
                     if (entry.days?.[DAY_KEYS[i]]?.hours > 0) daysWorked++;
@@ -51,11 +49,14 @@ class ActivityReportGenerator {
                         const cellDate = new Date(ts.weekStart + 'T00:00:00');
                         cellDate.setDate(cellDate.getDate() + i);
                         const dateStr = this._formatDate(cellDate);
+                        const cellTicket = (dayData.ticket && String(dayData.ticket).trim()) || rowTicket || '—';
 
                         rows.push({
                             cliente: resolved.clientName || '',
-                            modulo: resolved.moduleName ? (window.convertModuleToAcronym(resolved.moduleName) || resolved.moduleName) : '',
-                            ticket: ticketId,
+                            modulo: resolved.moduleName
+                                ? (typeof window.convertModuleToAcronym === 'function' ? (window.convertModuleToAcronym(resolved.moduleName) || resolved.moduleName) : resolved.moduleName)
+                                : '',
+                            ticket: cellTicket,
                             fecha: dateStr,
                             actividad: dayData.detail || 'Horas registradas',
                             dias: daysWorked,

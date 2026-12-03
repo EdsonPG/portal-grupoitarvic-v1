@@ -17,6 +17,25 @@ function convertModuleToAcronym(moduleName) {
     if (!moduleName || moduleName === 'N/A') {
         return 'N/A';
     }
+
+    const trimmed = String(moduleName).trim();
+    if (!trimmed) return 'N/A';
+
+    // Si ya tiene formato "SIGLAS (Nombre Consultor)", conservar tal cual (evitar doble codificación en Remanente)
+    if (/^[A-Z0-9]{1,8}\s*\([^)]+\)$/.test(trimmed)) {
+        return trimmed;
+    }
+
+    // Si ya es un código/acrónimo corto de 1 palabra (ej. FI, MM, SD, ABAP, BASIS, EWM, PP, CO, QM, PM, HCM), devolver tal cual
+    if (/^[A-Za-z0-9]{2,6}$/.test(trimmed) && (trimmed === trimmed.toUpperCase() || /^(FI|MM|SD|PP|CO|QM|PM|WM|EWM|ABAP|BASIS|BW|BI|PI|PO|HCM|HR|MDM|SAP|FICO|CRM|SRM|GTS|TM|BTP)$/i.test(trimmed))) {
+        return trimmed.toUpperCase();
+    }
+
+    // Si viene como "FI - Contabilidad Financiera", usar la sigla oficial antes del guion
+    const prefixCodeMatch = trimmed.match(/^([A-Za-z0-9]{2,6})\s*[-–—]\s+/);
+    if (prefixCodeMatch) {
+        return prefixCodeMatch[1].toUpperCase();
+    }
     
     // Palabras comunes que se deben ignorar al crear siglas
     const wordsToIgnore = [

@@ -3439,7 +3439,7 @@ async function renderTimesheetGrid(options = {}) {
     Object.values(timesheetDraft).forEach(r => {
         DAY_KEYS.forEach(dk => {
             const c = r.days?.[dk];
-            if (c && Number(c.hours) > 0 && c.status !== 'Pendiente' && c.status !== 'Aprobado') {
+            if (c && Number(c.hours) > 0 && c.status !== 'Pendiente' && c.status !== 'Validado' && c.status !== 'Aprobado') {
                 hasNewEditableHours = true;
             }
         });
@@ -3450,7 +3450,9 @@ async function renderTimesheetGrid(options = {}) {
             submitBtn.disabled = true;
             submitBtn.innerHTML = weekStatus === 'Pendiente'
                 ? '<i class="fa-solid fa-clock"></i> Enviado — Pendiente'
-                : '<i class="fa-solid fa-check-circle"></i> Aprobado';
+                : (weekStatus === 'Validado'
+                    ? '<i class="fa-solid fa-clipboard-check"></i> Validado — En Aprobación Final'
+                    : '<i class="fa-solid fa-check-circle"></i> Aprobado');
         } else if (hasSubmittedInWeek && hasNewEditableHours) {
             const canSendExtra = win.canSubmit || weekStatus === 'Rechazado';
             submitBtn.disabled = !canSendExtra;
@@ -3516,7 +3518,7 @@ function onHourChange(input) {
         Object.values(timesheetDraft).forEach(r => {
             DAY_KEYS.forEach(dk => {
                 const c = r.days?.[dk];
-                if (c && Number(c.hours) > 0 && c.status !== 'Pendiente' && c.status !== 'Aprobado') hasNewHours = true;
+                if (c && Number(c.hours) > 0 && c.status !== 'Pendiente' && c.status !== 'Validado' && c.status !== 'Aprobado') hasNewHours = true;
             });
         });
         if (submitBtn && hasNewHours && win.canSubmit) {
@@ -4543,29 +4545,39 @@ async function saveDraftCellToMongoDB(rowId, dayKey, hours, detail) {
 
         if (assignment) {
             if (assignment.supportId) reportData.supportId = assignment.supportId;
+            else if (assignment.linkedSupportId) reportData.supportId = assignment.linkedSupportId;
             if (assignment.projectId) reportData.projectId = assignment.projectId;
         }
 
+        const updatePayload = {
+            rowId,
+            assignmentId: aId,
+            assignmentType: reportData.assignmentType,
+            companyId: reportData.companyId,
+            moduleId: reportData.moduleId,
+            supportId: reportData.supportId || null,
+            projectId: reportData.projectId || null,
+            hours,
+            ticket: ticket,
+            evidence: cellEvidence,
+            description: finalDescription,
+            title: reportData.title
+        };
+
         if (existingReport) {
             console.log(`📝 Actualizando borrador en la BD: ${reportId}`);
-            const updatePayload = {
-                rowId,
-                assignmentId: aId,
-                assignmentType: reportData.assignmentType,
-                companyId: reportData.companyId,
-                moduleId: reportData.moduleId,
-                supportId: assignment?.supportId || null,
-                projectId: assignment?.projectId || null,
-                hours,
-                ticket: ticket,
-                evidence: cellEvidence,
-                description: finalDescription,
-                title: reportData.title
-            };
-            await window.PortalDB.updateReport(reportId, updatePayload);
+            const updRes = await window.PortalDB.updateReport(reportId, updatePayload);
+            if (!updRes || !updRes.success) {
+                console.warn('Advertencia actualizando borrador, reintentando creación:', updRes?.message);
+                await window.PortalDB.createReport(reportData);
+            }
         } else {
             console.log(`➕ Creando borrador en la BD: ${reportId}`);
-            await window.PortalDB.createReport(reportData);
+            const crtRes = await window.PortalDB.createReport(reportData);
+            if (crtRes && !crtRes.success && /ya existe/i.test(String(crtRes.message || ''))) {
+                console.log(`📝 El borrador ${reportId} ya existía en BD; actualizando en su lugar...`);
+                await window.PortalDB.updateReport(reportId, updatePayload);
+            }
         }
     } catch (e) {
         console.error('Error guardando celda de borrador en MongoDB:', e);
@@ -4710,32 +4722,34 @@ async function clearWeekDraft() {
     const key = `ts_draft_${currentUser.userId}_${toISODate(currentWeekStart)}`;
     localStorage.removeItem(key);
 
-    // Eliminar reportes de borrador en MongoDB Atlas en segundo plano
+    // Eliminar reportes de borrador en MongoDB Atlas antes de re-renderizar (evita condición de carrera)
     if (window.PortalDB && currentUser && currentWeekStart) {
         const weekStartStr = toISODate(currentWeekStart);
-        window.PortalDB.getReports().then(reports => {
-            Object.values(reports).forEach(async report => {
-                if (report.userId === currentUser.userId && report.status === 'Borrador') {
-                    const dateStr = report.reportDate || report.date;
-                    if (dateStr) {
-                        const d = new Date(dateStr.split('T')[0] + 'T00:00:00');
-                        const day = d.getDay();
-                        const diff = d.getDate() - day + (day === 0 ? -6 : 1);
-                        const monday = new Date(d.setDate(diff));
-                        if (toISODate(monday) === weekStartStr) {
-                            try {
-                                await window.PortalDB.deleteReport(report.reportId);
-                            } catch (e) {
-                                console.error('Error eliminando borrador en BD:', e);
-                            }
-                        }
-                    }
-                }
+        try {
+            if (typeof window.PortalDB.invalidateCache === 'function') window.PortalDB.invalidateCache('reports');
+            const reports = await window.PortalDB.getReports();
+            const toDelete = Object.values(reports || {}).filter(report => {
+                if (report.userId !== currentUser.userId || report.status !== 'Borrador') return false;
+                const dateStr = report.reportDate || report.date;
+                if (!dateStr) return false;
+                const d = new Date(dateStr.split('T')[0] + 'T00:00:00');
+                const day = d.getDay();
+                const diff = d.getDate() - day + (day === 0 ? -6 : 1);
+                const monday = new Date(d.setDate(diff));
+                return toISODate(monday) === weekStartStr;
             });
-        });
+            if (toDelete.length > 0) {
+                await Promise.all(toDelete.map(r => window.PortalDB.deleteReport(r.reportId).catch(e => {
+                    console.error('Error eliminando borrador en BD:', e);
+                })));
+            }
+        } catch (e) {
+            console.error('Error limpiando borradores en BD:', e);
+        }
     }
 
-    renderTimesheetGrid();
+    currentDraftWeek = null;
+    await renderTimesheetGrid();
 
     if (window.NotificationUtils) {
         window.NotificationUtils.info('Borrador limpiado', 2000);
@@ -5101,7 +5115,13 @@ async function submitWeeklyTimesheet(entries, totalHours, options = {}) {
     try {
         // 1. Recolectar IDs únicos de borradores y reportes previos para eliminarlos UNA sola vez
         // En modo adicional: NUNCA borrar los reportes ya enviados/aprobados, solo los borradores de las celdas nuevas
-        const reports = (await window.PortalDB.getReportsByUser(currentUser.userId)) || (await window.PortalDB.getReports()) || {};
+        const rawUserReports = await window.PortalDB.getReportsByUser(currentUser.userId);
+        const reports = {};
+        if (Array.isArray(rawUserReports)) {
+            rawUserReports.forEach(r => { if (r && r.reportId) reports[r.reportId] = r; });
+        } else if (rawUserReports && typeof rawUserReports === 'object') {
+            Object.assign(reports, rawUserReports);
+        }
         const idsToDelete = new Set();
 
         for (const entry of entries) {
@@ -5122,7 +5142,7 @@ async function submitWeeklyTimesheet(entries, totalHours, options = {}) {
 
         if (!isAdditionalMode && existing && Array.isArray(existing.generatedReportIds)) {
             for (const reportId of existing.generatedReportIds) {
-                if (reports[reportId] && reports[reportId].status !== 'Aprobado') {
+                if (reports[reportId] && reports[reportId].status !== 'Aprobado' && reports[reportId].status !== 'Validado') {
                     idsToDelete.add(reportId);
                 }
             }
@@ -5314,10 +5334,12 @@ async function reopenRejectedTimesheet(timesheetId) {
     // Convertir reportes rechazados a borradores en MongoDB Atlas
     if (ts.generatedReportIds && ts.generatedReportIds.length > 0) {
         try {
+            if (typeof window.PortalDB.invalidateCache === 'function') window.PortalDB.invalidateCache('reports');
             const reports = await window.PortalDB.getReports();
             for (const reportId of ts.generatedReportIds) {
                 const report = reports[reportId];
-                if (report) {
+                // Solo convertir a borrador los reportes realmente rechazados (NUNCA tocar días ya aprobados o validados)
+                if (report && report.status === 'Rechazado') {
                     const dateStr = report.reportDate || report.date;
                     const aId = report.assignmentId;
                     const rowId = report.rowId || ts.entries?.find(e => e.assignmentId === aId && (e.ticket || '') === (report.ticket || ''))?.rowId || generateRowId();
@@ -5353,6 +5375,7 @@ async function reopenRejectedTimesheet(timesheetId) {
         }
     }
 
+    currentDraftWeek = null;
     await renderTimesheetGrid();
 
     if (window.NotificationUtils) {

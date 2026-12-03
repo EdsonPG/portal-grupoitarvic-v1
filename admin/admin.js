@@ -3791,7 +3791,7 @@ async function loadAllData() {
         if (typeof renderPanelGeneral === 'function') {
             renderPanelGeneral();
         }
-        if (window.billingModule && typeof window.billingModule.loadFinancialKPIsInDashboard === 'function') {
+        if (!isOperationalAdminUser() && window.billingModule && typeof window.billingModule.loadFinancialKPIsInDashboard === 'function') {
             window.billingModule.loadFinancialKPIsInDashboard();
         }
 
@@ -4530,7 +4530,7 @@ async function loadSectionData(sectionName) {
                 
             case 'panel-general':
                 renderPanelGeneral();
-                if (window.billingModule) {
+                if (!isOperationalAdminUser() && window.billingModule) {
                     window.billingModule.loadFinancialKPIsInDashboard();
                 }
                 break;
@@ -4560,7 +4560,7 @@ async function loadSectionData(sectionName) {
                 
             case 'generar-reporte':
                 console.log('🔄 Forzando recarga de datos para generar-reporte...');
-                
+                if (typeof window.PortalDB?.invalidateCache === 'function') window.PortalDB.invalidateCache();
                 currentData.reports = await window.PortalDB.getReports() || {};
                 currentData.users = await window.PortalDB.getUsers() || {};
                 currentData.companies = await window.PortalDB.getCompanies() || {};
@@ -4570,6 +4570,7 @@ async function loadSectionData(sectionName) {
                 currentData.modules = await window.PortalDB.getModules() || {};
                 currentData.projectAssignments = await window.PortalDB.getProjectAssignments() || {};
                 currentData.taskAssignments = await window.PortalDB.getTaskAssignments() || {};
+                currentData.tarifario = await window.PortalDB.getTarifario() || {};
                 
                 console.log('📊 Datos recargados para generar-reporte:', {
                     reportes: Object.keys(currentData.reports).length,
@@ -5358,12 +5359,12 @@ async function viewReport(reportId) {
     console.log(`👁️ Viendo detalles del reporte: ${reportId}`);
     
     try {
-        // Asegurarse de que los datos estén cargados
-        if (!currentData.reports || Object.keys(currentData.reports).length === 0) {
-            await loadCurrentData();
+        // Asegurarse de que los datos estén cargados (y recargar si el reporte es recién creado)
+        if (!currentData.reports || !currentData.reports[reportId]) {
+            await loadCurrentData(true);
         }
         
-        const report = currentData.reports[reportId];
+        const report = currentData.reports?.[reportId];
         
         if (!report) {
             console.error('❌ Reporte no encontrado:', reportId);
@@ -5432,7 +5433,10 @@ async function viewReport(reportId) {
         }
         
         // Mostrar modal amplio centrado con detalles del reporte
-        const cleanDesc = String(report.description || 'Sin descripción').replace(/^\[TICKET:.*?\]\s*/i, '').trim() || 'Sin descripción';
+        const rawDescStr = String(report.description || 'Sin descripción');
+        const legacyTicketMatch = rawDescStr.match(/^\[TICKET:(.*?)\]/i);
+        const displayTicket = String(report.ticket || '').trim() || (legacyTicketMatch ? legacyTicketMatch[1].trim() : '');
+        const cleanDesc = rawDescStr.replace(/^\[TICKET:.*?\]\s*/i, '').trim() || 'Sin descripción';
         const reportIdSafe = report.reportId || report.id;
         const displayDate = /^\d{4}-\d{2}-\d{2}/.test(String(report.reportDate || report.date || ''))
             ? String(report.reportDate || report.date).split('T')[0]
@@ -5449,7 +5453,8 @@ async function viewReport(reportId) {
                     <div class="detail-card" style="background:#f8fafc; padding:14px 16px; border-radius:10px; border:1px solid #e2e8f0; border-left:4px solid #0284c7;">
                         <p style="margin:0 0 6px;"><strong><i class="fa-solid fa-building" style="color:#0284c7;"></i> Cliente:</strong> ${escapeAdminHtml(company ? company.name : 'No asignado')}</p>
                         <p style="margin:0 0 6px;"><strong><i class="fa-solid fa-briefcase" style="color:#0284c7;"></i> Trabajo:</strong> ${escapeAdminHtml(workName)}</p>
-                        <p style="margin:0;"><strong><i class="fa-solid fa-puzzle-piece" style="color:#0284c7;"></i> Módulo:</strong> ${escapeAdminHtml(module ? module.name : 'Sin módulo')}</p>
+                        <p style="margin:0${displayTicket ? ' 0 6px' : ''};"><strong><i class="fa-solid fa-puzzle-piece" style="color:#0284c7;"></i> Módulo:</strong> ${escapeAdminHtml(module ? module.name : 'Sin módulo')}</p>
+                        ${displayTicket ? `<p style="margin:0;"><strong><i class="fa-solid fa-ticket" style="color:#0284c7;"></i> Ticket:</strong> <code style="background:#e0f2fe; color:#0369a1; padding:2px 7px; border-radius:5px; font-weight:700;">${escapeAdminHtml(displayTicket)}</code></p>` : ''}
                     </div>
                 </div>
                 
@@ -7026,12 +7031,17 @@ function validateRequiredFilters() {
     console.log('🔍 Validación de filtros:', isValid ? '✅ Válido' : `❌ Faltan: ${missingFields.join(', ')}`);
 }
 
+function getReportFilterEl(id) {
+    const configPanel = document.getElementById('reportConfigPanel');
+    return configPanel?.querySelector(`#${id}`) || document.getElementById(id);
+}
+
 /**
  * Manejar cambio en filtro de tiempo
  */
 function handleTimeFilterChange() {
-    const timeFilter = document.getElementById('timeFilter');
-    const customDateRange = document.getElementById('customDateRange');
+    const timeFilter = getReportFilterEl('timeFilter');
+    const customDateRange = getReportFilterEl('customDateRange');
     
     if (timeFilter && customDateRange) {
         customDateRange.style.display = timeFilter.value === 'custom' ? 'flex' : 'none';
@@ -7101,6 +7111,7 @@ function resetReportGenerator() {
     currentReportData = null;
     currentReportConfig = null;
     editablePreviewData = {};
+    window.editablePreviewData = editablePreviewData;
     
     // 5. Deshabilitar botón de generar
     const generateBtn = document.getElementById('generateBtn');
@@ -7160,6 +7171,7 @@ function clearPreviewAndFilters() {
     currentReportData = null;
     currentReportConfig = null;
     editablePreviewData = {};
+    window.editablePreviewData = editablePreviewData;
     window.differenceTableData = [];
     
     // 4. Deshabilitar botón de generar
@@ -7240,8 +7252,17 @@ async function generateReportPreview() {
         // 1. Obtener datos según filtros
         const rawData = getReportDataByType(currentReportType);
         
-        if (!rawData || rawData.length === 0) {
+        const isEmptyRaw = !rawData || (
+            Array.isArray(rawData)
+                ? rawData.length === 0
+                : ((rawData.soportes?.length || 0) + (rawData.proyectos?.length || 0) === 0)
+        );
+        if (isEmptyRaw) {
             showEmptyPreview(previewPanel, report);
+            const generateBtn = document.getElementById('generateBtn');
+            if (generateBtn) generateBtn.disabled = true;
+            const exportPDFBtn = document.getElementById('exportPDFBtn');
+            if (exportPDFBtn) exportPDFBtn.disabled = true;
             return;
         }
         
@@ -7267,12 +7288,26 @@ async function generateReportPreview() {
             exportPDFBtn.disabled = false;
         }
         
-        window.NotificationUtils.success(`Vista previa generada: ${currentReportData.length} registros`);
+        const previewCount = Array.isArray(currentReportData)
+            ? currentReportData.length
+            : ((currentReportData?.soportes?.length || 0) + (currentReportData?.proyectos?.length || 0));
+        window.NotificationUtils.success(`Vista previa generada: ${previewCount} registros`);
         
     } catch (error) {
         console.error('Error generando vista previa:', error);
         window.NotificationUtils.error('Error al generar vista previa: ' + error.message);
     }
+}
+
+function getReportWorkDateObj(report) {
+    const raw = report?.date || report?.reportDate || report?.createdAt;
+    if (!raw) return new Date(NaN);
+    const iso = String(raw).split('T')[0];
+    if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
+        const [y, m, d] = iso.split('-').map(Number);
+        return new Date(y, m - 1, d, 12, 0, 0, 0);
+    }
+    return new Date(raw);
 }
 
 /**
@@ -7312,7 +7347,7 @@ function getReportDataByType(reportType) {
         const monthEnd = new Date(year, month, 0, 23, 59, 59, 999);
         
         approvedReports = approvedReports.filter(report => {
-            const reportDate = new Date(report.createdAt);
+            const reportDate = getReportWorkDateObj(report);
             const reportYear = reportDate.getFullYear();
             const reportMonth = reportDate.getMonth();
             const targetYear = monthStart.getFullYear();
@@ -7425,11 +7460,10 @@ console.log('Reportes aprobados DESPUÉS de filtro tiempo:', approvedReports.len
  * Aplicar filtro de tiempo a los reportes
  */
 function applyTimeFilter(reports) {
-    const timeFilter = document.getElementById('timeFilter');
+    const timeFilter = getReportFilterEl('timeFilter');
     if (!timeFilter) return reports;
     
-    // 🆕 Forzar valor por defecto
-    if (!timeFilter.value || timeFilter.value === 'week') {
+    if (!timeFilter.value) {
         timeFilter.value = 'all';
     }
     
@@ -7437,29 +7471,33 @@ function applyTimeFilter(reports) {
     const timeValue = timeFilter.value;
     
     switch (timeValue) {
-        case 'week':
-            const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-            return reports.filter(r => new Date(r.createdAt) >= weekAgo);
+        case 'week': {
+            const weekAgo = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7, 0, 0, 0, 0);
+            return reports.filter(r => getReportWorkDateObj(r) >= weekAgo);
+        }
             
-        case 'month':
-            const monthAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-            return reports.filter(r => new Date(r.createdAt) >= monthAgo);
+        case 'month': {
+            const monthAgo = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 30, 0, 0, 0, 0);
+            return reports.filter(r => getReportWorkDateObj(r) >= monthAgo);
+        }
             
-        case 'custom':
-            const startDate = document.getElementById('startDate')?.value;
-            const endDate = document.getElementById('endDate')?.value;
+        case 'custom': {
+            const startDate = getReportFilterEl('startDate')?.value;
+            const endDate = getReportFilterEl('endDate')?.value;
             
             if (startDate && endDate) {
-                const start = new Date(startDate);
-                const end = new Date(endDate);
-                end.setHours(23, 59, 59, 999);
+                const [sy, sm, sd] = startDate.split('-').map(Number);
+                const [ey, em, ed] = endDate.split('-').map(Number);
+                const start = new Date(sy, sm - 1, sd, 0, 0, 0, 0);
+                const end = new Date(ey, em - 1, ed, 23, 59, 59, 999);
                 
                 return reports.filter(r => {
-                    const reportDate = new Date(r.createdAt);
+                    const reportDate = getReportWorkDateObj(r);
                     return reportDate >= start && reportDate <= end;
                 });
             }
             return reports;
+        }
             
         case 'all':
         default:
@@ -7490,9 +7528,8 @@ function getSoporteData(reports, consultantId, supportId) {
             if (assignment) {
                 assignmentType = 'support';
             } else {
-                // Si no está, buscar en tareas
-                const taskAssignments = window.PortalDB.getTaskAssignments ? 
-                    window.PortalDB.getTaskAssignments() : {};
+                // Si no está, buscar en tareas (desde caché ya cargada; PortalDB.getTaskAssignments es async)
+                const taskAssignments = currentData.taskAssignments || window.PortalDB?.cache?.taskAssignments || {};
                 assignment = taskAssignments[report.assignmentId];
                 if (assignment) {
                     assignmentType = 'task';
@@ -7576,9 +7613,8 @@ function getClientSoporteData(reports, clientId, supportId) {
             if (assignment) {
                 assignmentType = 'support';
             } else {
-                // Buscar en tareas
-                const taskAssignments = window.PortalDB.getTaskAssignments ? 
-                    window.PortalDB.getTaskAssignments() : {};
+                // Buscar en tareas (desde caché ya cargada)
+                const taskAssignments = currentData.taskAssignments || window.PortalDB?.cache?.taskAssignments || {};
                 assignment = taskAssignments[report.assignmentId];
                 if (assignment) {
                     assignmentType = 'task';
@@ -7721,7 +7757,7 @@ function getRemanenteData(reports, clientId, specificSupportId, monthKey) {
     
     // Filtrar reportes del mes y cliente específicos
     const monthReports = reports.filter(report => {
-        const reportDate = new Date(report.createdAt);
+        const reportDate = getReportWorkDateObj(report);
         
         // Verificar rango de fechas primero
         if (!(reportDate >= monthStart && reportDate <= monthEnd)) {
@@ -7734,8 +7770,8 @@ function getRemanenteData(reports, clientId, specificSupportId, monthKey) {
         
         if (report.assignmentId) {
             // Verificar si es una tarea
-            if (report.assignmentId.startsWith('task_')) {
-                const taskAssignments = window.PortalDB ? window.PortalDB.getTaskAssignments() : {};
+            if (report.assignmentId.startsWith('task_') || report.assignmentType === 'task') {
+                const taskAssignments = currentData.taskAssignments || window.PortalDB?.cache?.taskAssignments || {};
                 assignment = taskAssignments[report.assignmentId];
                 assignmentType = 'task';
             } 
@@ -7785,8 +7821,8 @@ function getRemanenteData(reports, clientId, specificSupportId, monthKey) {
         // ✅ CORREGIDO: Obtener asignación correcta según tipo
         let assignment = null;
         
-        if (report.assignmentId?.startsWith('task_')) {
-            const taskAssignments = window.PortalDB ? window.PortalDB.getTaskAssignments() : {};
+        if (report.assignmentId?.startsWith('task_') || report.assignmentType === 'task') {
+            const taskAssignments = currentData.taskAssignments || window.PortalDB?.cache?.taskAssignments || {};
             assignment = taskAssignments[report.assignmentId];
         } else if (report.assignmentId) {
             assignment = currentData.assignments[report.assignmentId];
@@ -7839,8 +7875,8 @@ function getRemanenteData(reports, clientId, specificSupportId, monthKey) {
             }
         }
         
-        // ✅ Calcular semana correcta según distribución
-        const reportDay = new Date(report.createdAt).getDate();
+        // ✅ Calcular semana correcta según la fecha real de trabajo
+        const reportDay = getReportWorkDateObj(report).getDate();
         const correctWeekNum = getDayWeekNumber(reportDay, weekStructure.distribution);
         const semanaKey = `semana${correctWeekNum}`;
         
@@ -7942,7 +7978,7 @@ function getRemanenteProjectData(reports, clientId, monthKey, projectSelection) 
     const projectReports = [];
     
     reports.forEach(report => {
-        const reportDate = new Date(report.createdAt);
+        const reportDate = getReportWorkDateObj(report);
         
         console.log('🔍 Examinando reporte:', {
             id: report.id,
@@ -8219,6 +8255,7 @@ function initializeEditableData() {
     console.log('📝 Inicializando datos editables para:', currentReportType);
     
     editablePreviewData = {};
+    window.editablePreviewData = editablePreviewData;
     
     // Manejar caso especial del reporte remanente con proyectos
     if (currentReportType === 'remanente') {
@@ -9307,7 +9344,15 @@ function updateGeneralTotals() {
             }, 0);
             
             totalAmount = Object.values(editablePreviewData).reduce((sum, row) => {
-                return sum + (row.editedTotal || 0);
+                if (row.type === 'soporte') {
+                    const weeksCount = row.monthStructure?.totalWeeks || 5;
+                    let rowSum = 0;
+                    for (let w = 1; w <= weeksCount; w++) {
+                        rowSum += Number(row[`semana${w}`]?.total || 0);
+                    }
+                    return sum + rowSum;
+                }
+                return sum + (Number(row.editedTotal) || 0);
             }, 0);
         } else { 
         // Para reportes estándar
@@ -9511,7 +9556,7 @@ function generatePagoConsultorExcel() {
             row.consultor || 'N/A',
             row.soporte || 'N/A',
             row.origen || 'N/A',                    // ✅ NUEVO
-            row.detalle || 'N/A',                   // ✅ NUEVO
+            row.modulo || 'N/A',                    // ✅ CORREGIDO: módulo en columna MÓDULO
             parseFloat(row.editedTime || 0),
             parseFloat(row.editedTariff || 0),
             parseFloat(row.editedTotal || 0)
@@ -12249,6 +12294,10 @@ async function loadCurrentData(forceReload = false) {
     console.log('Cargando datos actuales para reportes...');
 
     try {
+        if (forceReload && typeof window.PortalDB?.invalidateCache === 'function') {
+            window.PortalDB.invalidateCache('reports');
+            window.PortalDB.invalidateCache('tarifario');
+        }
         // USAR AWAIT para esperar que las promesas se resuelvan
         currentData = {
             users: await window.PortalDB.getUsers() || {},
@@ -12260,7 +12309,8 @@ async function loadCurrentData(forceReload = false) {
             projectAssignments: await window.PortalDB.getProjectAssignments() || {},
             taskAssignments: await window.PortalDB.getTaskAssignments() || {},
             reports: await window.PortalDB.getReports() || {},
-            tarifario: await window.PortalDB.getTarifario() || {}
+            tarifario: await window.PortalDB.getTarifario() || {},
+            timesheets: typeof window.PortalDB.getTimesheets === 'function' ? (window.PortalDB.getTimesheets() || {}) : {}
         };
         
         dataCacheTimestamp = now;
@@ -17501,7 +17551,7 @@ async function openTicketBreakdownModal(ticketCode) {
 
     modal = document.createElement('div');
     modal.id = 'ticketBreakdownModal';
-    modal.style.cssText = 'position:fixed; inset:0; z-index:110000; background:rgba(15,23,42,0.68); backdrop-filter:blur(4px); display:flex; align-items:center; justify-content:center; padding:18px; box-sizing:border-box;';
+    modal.style.cssText = 'position:fixed; inset:0; z-index:9950; background:rgba(15,23,42,0.68); backdrop-filter:blur(4px); display:flex; align-items:center; justify-content:center; padding:18px; box-sizing:border-box;';
 
     const closeModalFn = () => {
         document.removeEventListener('keydown', onEscKey);

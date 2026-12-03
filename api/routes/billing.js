@@ -39,22 +39,22 @@ router.post('/reconcile-preview', requireAdmin, async (req, res) => {
       return res.status(400).json({ success: false, message: 'Las fechas de inicio y fin son obligatorias' });
     }
 
-    // Parsear fechas de forma segura evitando desfase UTC
+    // Parsear fechas en UTC para coincidir exactamente con el almacenamiento YYYY-MM-DDT00:00:00.000Z
     let start, end;
     if (typeof startDate === 'string' && startDate.includes('-')) {
       const [y, m, d] = startDate.split('T')[0].split('-').map(Number);
-      start = new Date(y, m - 1, d, 0, 0, 0, 0);
+      start = new Date(Date.UTC(y, m - 1, d, 0, 0, 0, 0));
     } else {
       start = new Date(startDate);
-      start.setHours(0, 0, 0, 0);
+      start.setUTCHours(0, 0, 0, 0);
     }
 
     if (typeof endDate === 'string' && endDate.includes('-')) {
       const [y, m, d] = endDate.split('T')[0].split('-').map(Number);
-      end = new Date(y, m - 1, d, 23, 59, 59, 999);
+      end = new Date(Date.UTC(y, m - 1, d, 23, 59, 59, 999));
     } else {
       end = new Date(endDate);
-      end.setHours(23, 59, 59, 999);
+      end.setUTCHours(23, 59, 59, 999);
     }
 
     // Armar query de reportes
@@ -113,7 +113,11 @@ router.post('/reconcile-preview', requireAdmin, async (req, res) => {
 
       const rateClient = tarifa ? Number(tarifa.costoCliente) || 0 : 0;
       const rateConsultant = tarifa ? Number(tarifa.costoConsultor) || 0 : 0;
-      const amountClient = Number((hours * rateClient).toFixed(2));
+      const absorbedHours = (report.isOvertime && report.overtimeStatus === 'Absorbida Interna')
+        ? Math.min(hours, Math.max(0, Number(report.overtimeHours) || 0))
+        : 0;
+      const billableClientHours = Math.max(0, Number((hours - absorbedHours).toFixed(2)));
+      const amountClient = Number((billableClientHours * rateClient).toFixed(2));
       const amountConsultant = Number((hours * rateConsultant).toFixed(2));
       const margin = Number((amountClient - amountConsultant).toFixed(2));
 
@@ -160,6 +164,11 @@ router.post('/reconcile-preview', requireAdmin, async (req, res) => {
       projectSummary[groupKey].amountConsultant += amountConsultant;
       projectSummary[groupKey].margin += margin;
 
+      const rawDesc = String(report.description || '');
+      const legacyTicketMatch = rawDesc.match(/^\[TICKET:(.*?)\]/i);
+      const resolvedTicket = String(report.ticket || '').trim() || (legacyTicketMatch ? legacyTicketMatch[1].trim() : '') || report.title || '';
+      const cleanDesc = rawDesc.replace(/^\[TICKET:.*?\]\s*/i, '').trim();
+
       return {
         reportId: report.reportId,
         assignmentId: report.assignmentId,
@@ -175,8 +184,8 @@ router.post('/reconcile-preview', requireAdmin, async (req, res) => {
         projectName,
         moduleId: report.moduleId,
         moduleName,
-        ticket: report.title || report.description?.substring(0, 30) || '',
-        description: report.description || '',
+        ticket: resolvedTicket,
+        description: cleanDesc,
         hours,
         rateClient,
         rateConsultant,
@@ -214,7 +223,7 @@ router.post('/reconcile-preview', requireAdmin, async (req, res) => {
         subtotal: Number(totalClient.toFixed(2)),
         iva: Number((totalClient * 0.16).toFixed(2)),
         totalWithIva: Number((totalClient * 1.16).toFixed(2)),
-        pendingRateCount: detailedReports.filter(r => r.needsRateReview).length,
+        pendingRateCount: items.filter(r => r.needsRateReview).length,
         byConsultant: Object.values(consultantSummary),
         byProject: Object.values(projectSummary),
         items
@@ -442,7 +451,7 @@ router.get('/metrics', requireAdmin, async (req, res) => {
       const h = Number(r.hours) || 0;
       totalHoursLogged += h;
       if (r.status === 'Aprobado') totalHoursApproved += h;
-      else if (r.status === 'Pendiente' || r.status === 'Resubmitted') totalHoursPending += h;
+      else if (r.status === 'Pendiente' || r.status === 'Resubmitted' || r.status === 'Validado') totalHoursPending += h;
       else if (r.status === 'Rechazado') totalHoursRejected += h;
 
       if (r.periodLocked) totalHoursLocked += h;
@@ -541,6 +550,9 @@ router.get('/periods/:id/export-excel', requireAdminOrClient, async (req, res) =
     }
 
     const isClientRole = req.user.role === 'cliente';
+    if (isClientRole && period.companyId !== req.user.companyId) {
+      return res.status(403).json({ success: false, message: 'Acceso denegado a este periodo' });
+    }
 
     const workbook = new ExcelJS.Workbook();
     workbook.creator = 'Portal ARVIC';

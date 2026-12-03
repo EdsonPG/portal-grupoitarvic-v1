@@ -1641,6 +1641,7 @@ class PortalDatabase {
             
             if (result.success) {
                 console.log('✅ Reporte creado:', result.data.reportId);
+                if (typeof this.invalidateCache === 'function') this.invalidateCache('reports');
                 return { success: true, report: result.data };
             }
             
@@ -1664,6 +1665,7 @@ class PortalDatabase {
 
             if (result.success) {
                 console.log('✅ Reporte actualizado');
+                if (typeof this.invalidateCache === 'function') this.invalidateCache('reports');
                 return { success: true, report: result.data };
             }
             
@@ -1689,14 +1691,7 @@ class PortalDatabase {
             const result = await response.json();
 
             if (result.success) {
-                if (this.cache && this.cache.reports) {
-                    reportIds.forEach(id => {
-                        if (this.cache.reports[id]) {
-                            this.cache.reports[id].status = status;
-                            if (feedback !== undefined) this.cache.reports[id].feedback = feedback;
-                        }
-                    });
-                }
+                if (typeof this.invalidateCache === 'function') this.invalidateCache('reports');
                 return { success: true, modifiedCount: result.modifiedCount, message: result.message };
             }
 
@@ -2707,7 +2702,7 @@ async getTarifario() {
                     detail: cleanDesc
                 };
             }
-            const match = description?.match(/^\[TICKET:(.*?)\] (.*)$/);
+            const match = description?.match(/^\[TICKET:(.*?)\]\s+([\s\S]*)$/);
             if (match) {
                 return {
                     ticket: match[1],

@@ -75,6 +75,12 @@ router.put('/:id', async (req, res) => {
     if (!report) {
       return res.status(404).json({ success: false, message: 'Reporte no encontrado' });
     }
+    if (req.user.role === 'admin_operativo') {
+      const allowedOwner = req.user.name || req.user.userId;
+      if (!['actividades', 'reporte-actividades'].includes(report.reportType) || report.generatedBy !== allowedOwner) {
+        return res.status(403).json({ success: false, message: 'No tienes permisos sobre este reporte del historial' });
+      }
+    }
     
     report.downloadCount += 1;
     report.lastDownload = new Date();
@@ -91,10 +97,17 @@ router.put('/:id', async (req, res) => {
 router.delete('/:id', async (req, res) => {
   try {
     const reportId = req.params.id;
-    const report = await GeneratedReport.findOneAndDelete({ reportId: reportId });
-    if (!report) {
+    const existing = await GeneratedReport.findOne({ reportId: reportId });
+    if (!existing) {
       return res.status(404).json({ success: false, message: 'Reporte no encontrado' });
     }
+    if (req.user.role === 'admin_operativo') {
+      const allowedOwner = req.user.name || req.user.userId;
+      if (!['actividades', 'reporte-actividades'].includes(existing.reportType) || existing.generatedBy !== allowedOwner) {
+        return res.status(403).json({ success: false, message: 'No tienes permisos para eliminar este reporte del historial' });
+      }
+    }
+    await GeneratedReport.deleteOne({ reportId: reportId });
     res.json({ success: true, message: 'Reporte eliminado del historial' });
   } catch (error) {
     console.error('Error deleting generated report:', error);
