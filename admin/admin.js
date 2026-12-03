@@ -17219,6 +17219,33 @@ async function resetUserTwoFactorConfirm(userId, userName = '') {
 }
 window.resetUserTwoFactorConfirm = resetUserTwoFactorConfirm;
 
+async function resetMyOwnTwoFactorConfirm() {
+    if (typeof closeSettingsDropdown === 'function') closeSettingsDropdown();
+    const me = window.AuthSys?.getCurrentUser?.();
+    if (!me || !me.userId) return;
+
+    const ok = confirm(
+        `¿Restablecer el código QR de verificación en 2 pasos (2FA) de tu cuenta (${me.userId})?\n\n` +
+        `Al confirmar, se eliminará la vinculación actual y se cerrará esta sesión para que en el próximo acceso se escanee un nuevo código QR.`
+    );
+    if (!ok) return;
+
+    const res = await window.PortalDB.resetUserTwoFactor(me.userId);
+    if (res && res.success) {
+        if (window.NotificationUtils) {
+            window.NotificationUtils.success('2FA restablecido. Cerrando sesión para vincular nuevo código QR...', 2500);
+        }
+        setTimeout(() => {
+            if (window.AuthSys) window.AuthSys.logout();
+        }, 1200);
+    } else {
+        if (window.NotificationUtils) {
+            window.NotificationUtils.error(res?.message || 'No se pudo restablecer el 2FA');
+        }
+    }
+}
+window.resetMyOwnTwoFactorConfirm = resetMyOwnTwoFactorConfirm;
+
 
 
 

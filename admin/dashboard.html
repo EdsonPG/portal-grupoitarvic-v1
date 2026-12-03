@@ -145,6 +145,10 @@
                                     <i class="fa-solid fa-shield-halved"></i>
                                     <span>Seguridad y Contraseña</span>
                                 </button>
+                                <button class="settings-dropdown-link super-admin-only" onclick="resetMyOwnTwoFactorConfirm()">
+                                    <i class="fa-solid fa-qrcode" style="color:#d97706;"></i>
+                                    <span>Restablecer mi 2FA (QR)</span>
+                                </button>
                                 <div class="settings-menu-item settings-toggle-item" id="darkModeToggle" onclick="toggleDarkMode()">
                                     <i class="fa-regular fa-moon"></i>
                                     <span>Modo Oscuro</span>
@@ -3027,7 +3031,7 @@
     <script src="../js/modules/users/index.js?v=36"></script>
     <script src="../js/module-acronym-utils.js?v=36"></script>
     
-    <script src="admin.js?v=93"></script>
+    <script src="admin.js?v=94"></script>
     <script src="../js/modules/billingModule.js?v=52"></script>
 
 
