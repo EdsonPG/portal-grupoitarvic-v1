@@ -1221,13 +1221,21 @@
                                     <option value="Cerrado">Solo Cerrados</option>
                                 </select>
                             </div>
-                            <span id="pageTicketsCountBadge" style="font-size:0.85rem; font-weight:700; color:#475569;">0 tickets</span>
+                            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                                <button type="button" id="pageTicketsBulkDeleteBtn" onclick="bulkDeleteSelectedPageTickets()" style="display:none; background:#dc2626; color:#ffffff; border:none; padding:7px 13px; border-radius:8px; font-size:0.82rem; font-weight:600; cursor:pointer; align-items:center; gap:6px;">
+                                    <i class="fa-solid fa-trash-can"></i> Eliminar seleccionados (<span id="pageTicketsSelectedCount">0</span>)
+                                </button>
+                                <span id="pageTicketsCountBadge" style="font-size:0.85rem; font-weight:700; color:#475569;">0 tickets</span>
+                            </div>
                         </div>
 
                         <div class="crud-table-container">
                             <table class="crud-table" style="width:100%;">
                                 <thead>
                                     <tr>
+                                        <th style="width:36px; text-align:center;">
+                                            <input type="checkbox" id="pageTicketsSelectAll" onchange="toggleAllPageTicketsSelection(this.checked)" title="Seleccionar todos">
+                                        </th>
                                         <th>Ticket</th>
                                         <th>Descripción</th>
                                         <th>Empresa / Servicio</th>
@@ -1239,7 +1247,7 @@
                                     </tr>
                                 </thead>
                                 <tbody id="pagePendingTicketsBody">
-                                    <tr><td colspan="8" class="empty-cell" style="text-align:center; padding:30px; color:#64748b;"><i class="fa-solid fa-spinner fa-spin"></i> Cargando tickets abiertos...</td></tr>
+                                    <tr><td colspan="9" class="empty-cell" style="text-align:center; padding:30px; color:#64748b;"><i class="fa-solid fa-spinner fa-spin"></i> Cargando tickets abiertos...</td></tr>
                                 </tbody>
                             </table>
                         </div>
@@ -3014,7 +3022,7 @@
         </div>
     </div>
 
-    <script src="../js/databaseMongoDB.js?v=60"></script>
+    <script src="../js/databaseMongoDB.js?v=61"></script>
     <script src="../js/modules/toastSystem.js?v=35"></script>
     <script src="../js/arvic-dialogs.js?v=2"></script>
     <script src="../js/auth.js?v=56"></script>
@@ -3032,7 +3040,7 @@
     <script src="../js/modules/users/index.js?v=37"></script>
     <script src="../js/module-acronym-utils.js?v=36"></script>
     
-    <script src="admin.js?v=95"></script>
+    <script src="admin.js?v=96"></script>
     <script src="../js/modules/billingModule.js?v=53"></script>
 
 

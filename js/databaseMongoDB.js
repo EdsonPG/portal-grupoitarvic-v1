@@ -3677,6 +3677,20 @@ async getTarifario() {
         }
     }
 
+    async bulkDeletePendingTickets(ticketIds = []) {
+        try {
+            const res = await fetch(`${this.API_URL}/tickets/bulk-delete`, {
+                method: 'POST',
+                headers: this.getHeaders(),
+                body: JSON.stringify({ ticketIds })
+            });
+            return await res.json();
+        } catch (error) {
+            console.error('Error bulkDeletePendingTickets:', error);
+            return { success: false, message: error.message };
+        }
+    }
+
     getPendingTicketsTemplateUrl() {
         const token = this.token || localStorage.getItem('arvic_token') || sessionStorage.getItem('arvic_token') || '';
         const query = token ? `?token=${encodeURIComponent(token)}` : '';

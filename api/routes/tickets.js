@@ -51,26 +51,85 @@ function parseCellText(cellValue) {
 function normalizeTicketStatus(rawStatus) {
   const norm = normalizeText(rawStatus);
   if (!norm) return 'Pendiente';
-  if (norm.includes('cerrad') || norm.includes('closed') || norm.includes('resuelt') || norm.includes('resolved') || norm.includes('complet') || norm.includes('terminad')) {
+  if (
+    norm.includes('cerrad') || norm.includes('closed') ||
+    norm.includes('resuelt') || norm.includes('resolved') ||
+    norm.includes('complet') || norm.includes('terminad') ||
+    norm.includes('done') || norm.includes('finished') ||
+    norm.includes('cancel') || norm.includes('liberado') ||
+    norm.includes('productivo') || norm.includes('deployed')
+  ) {
     return 'Cerrado';
   }
-  if (norm.includes('proceso') || norm.includes('progreso') || norm.includes('curso') || norm.includes('progress')) {
+  if (
+    norm.includes('proceso') || norm.includes('progreso') ||
+    norm.includes('curso') || norm.includes('progress') ||
+    norm.includes('test') || norm.includes('prueba') ||
+    norm === 'qa' || norm === 'uat' || norm === 'wip' ||
+    norm.includes('revision') || norm.includes('review') ||
+    norm.includes('desarrollo') || norm.includes('working') ||
+    norm.includes('analysis') || norm.includes('analisis')
+  ) {
     return 'En Proceso';
   }
-  // Incluye "Abierto", "Open", "Pendiente", "Nuevo", etc.
+  // Incluye "Abierto", "Open", "Pendiente", "New", "Nuevo", "Backlog", "To Do", etc.
   return 'Pendiente';
 }
 
 function normalizeTicketPriority(rawPriority) {
   const norm = normalizeText(rawPriority);
   if (!norm) return 'Media';
-  if (norm.includes('high') || norm.includes('alta') || norm.includes('emerg') || norm.includes('urgen') || norm.includes('crit')) {
+  if (norm.includes('high') || norm.includes('alta') || norm.includes('emerg') || norm.includes('urgen') || norm.includes('crit') || norm.includes('block') || norm === 'p1') {
     return 'Alta';
   }
-  if (norm.includes('low') || norm.includes('baja')) {
+  if (norm.includes('low') || norm.includes('baja') || norm.includes('trivial') || norm === 'p4') {
     return 'Baja';
   }
   return 'Media';
+}
+
+const PRIORITY_TOKEN_SET = new Set([
+  'high', 'normal', 'medium', 'med', 'low',
+  'alta', 'media', 'baja', 'urgente', 'urgent',
+  'critica', 'critical', 'emergencia', 'emergency',
+  'bloqueante', 'blocker', 'trivial', 'muy alta', 'muy baja',
+  'p1', 'p2', 'p3', 'p4'
+]);
+
+const STATUS_TOKEN_SET = new Set([
+  'new', 'nuevo', 'nueva', 'open', 'abierto', 'abierta',
+  'pending', 'pendiente', 'backlog', 'to do', 'todo', 'por hacer',
+  'in progress', 'en proceso', 'en progreso', 'en curso', 'wip', 'working',
+  'desarrollo', 'en desarrollo', 'in dev', 'development', 'analisis', 'en analisis',
+  'test', 'testing', 'pruebas', 'en pruebas', 'qa', 'uat',
+  'review', 'revision', 'en revision', 'validacion', 'en validacion',
+  'on hold', 'en espera', 'espera', 'waiting', 'pausado', 'paused', 'bloqueado', 'blocked',
+  'closed', 'cerrado', 'cerrada', 'done', 'hecho',
+  'resolved', 'resuelto', 'resuelta', 'completed', 'completado', 'completada',
+  'terminado', 'terminada', 'finished', 'cancelled', 'cancelado', 'cancelada',
+  'rejected', 'rechazado', 'liberado', 'productivo', 'deployed', 'aprobado', 'approved'
+]);
+
+function isPriorityValue(val) {
+  const norm = normalizeText(val);
+  if (!norm || norm.length > 24) return false;
+  return PRIORITY_TOKEN_SET.has(norm);
+}
+
+function isStatusValue(val) {
+  const norm = normalizeText(val);
+  if (!norm || norm.length > 30) return false;
+  return STATUS_TOKEN_SET.has(norm);
+}
+
+function isTicketCodeValue(val) {
+  const s = String(val || '').trim();
+  if (!s || s.length < 2 || s.length > 32) return false;
+  if (isPriorityValue(s) || isStatusValue(s)) return false;
+  // Un código/folio suele tener dígitos (ej. RD0077, 123456, INC-2026-001, REQ_12) y máximo 1 espacio
+  const spaces = (s.match(/\s+/g) || []).length;
+  if (spaces > 1) return false;
+  return /\d/.test(s);
 }
 
 function parseBooleanFlag(rawVal) {
@@ -180,14 +239,30 @@ function mapHeaderColumn(headerName) {
     return null;
   }
 
-  // Número de ticket / Folio
+  // Número de ticket / Folio / ID Requerimiento
   if (
-    ['ticket', 'no ticket', 'num ticket', 'numero ticket', 'numero de ticket', 'n ticket', 'folio', 'clave', 'codigo', 'id ticket', 'incidente', 'caso', 'id', 'numero', 'number'].includes(norm) ||
+    [
+      'ticket', 'no ticket', 'num ticket', 'numero ticket', 'numero de ticket', 'n ticket',
+      'id ticket', 'ticket id', 'ticket number',
+      'folio', 'clave', 'cve', 'codigo', 'code', 'id', 'no', 'num', 'numero', 'number',
+      'ref', 'referencia', 'reference', 'key', 'issue', 'issue key',
+      'req', 'id req', 'req id', 'no req', 'num req',
+      'id requerimiento', 'no requerimiento', 'num requerimiento', 'numero de requerimiento',
+      'folio requerimiento', 'clave requerimiento', 'codigo requerimiento', 'requirement id',
+      'incidente', 'caso', 'cr', 'rfc'
+    ].includes(norm) ||
     norm.includes('numero de ticket') ||
     norm.includes('ticket number') ||
+    norm.includes('numero de requerimiento') ||
+    norm.includes('id requerimiento') ||
     norm.includes('folio')
   ) {
     return 'ticketCode';
+  }
+
+  // Encabezado ambiguo "Requerimiento" / "Requirement" / "Tarea" (puede ser código o título según sus valores)
+  if (['requerimiento', 'requirement', 'tarea', 'task'].includes(norm)) {
+    return 'ambiguousReq';
   }
 
   // Fecha de creación
@@ -198,48 +273,69 @@ function mapHeaderColumn(headerName) {
     return null;
   }
 
-  // Asunto / Título / Descripción
-  if (norm === 'asunto' || norm === 'subject' || norm.includes('descrip') || norm.includes('titulo') || norm.includes('actividad') || norm.includes('resumen') || norm.includes('detalle') || norm.includes('concepto') || norm === 'nombre') {
+  // Título / Asunto / Nombre corto
+  if (
+    norm === 'asunto' || norm === 'subject' ||
+    norm === 'titulo' || norm === 'title' ||
+    norm === 'nombre' || norm === 'name' ||
+    norm === 'resumen' || norm === 'summary' ||
+    norm.includes('titulo') || norm.includes('asunto') ||
+    (norm.startsWith('nombre') && !norm.includes('empresa') && !norm.includes('cliente') && !norm.includes('consultor') && !norm.includes('agente'))
+  ) {
     return 'title';
   }
 
+  // Descripción detallada
+  if (
+    norm.includes('descrip') || norm.includes('detalle') || norm.includes('detail') ||
+    norm.includes('actividad') || norm.includes('concepto') || norm.includes('alcance') ||
+    norm.includes('observacion') || norm.includes('comentario')
+  ) {
+    return 'description';
+  }
+
   // Solicitante ("De" / "From")
-  if (norm === 'de' || norm === 'from' || norm.includes('solicitante') || norm.includes('reportado por')) {
+  if (norm === 'de' || norm === 'from' || norm.includes('solicitante') || norm.includes('reportado por') || norm.includes('reporter')) {
     return 'requesterName';
   }
 
   // Empresa / Cliente
-  if (norm.includes('empresa') || norm.includes('cliente') || norm.includes('compania') || norm.includes('razon') || norm.includes('organizacion')) {
+  if (norm.includes('empresa') || norm.includes('cliente') || norm.includes('compania') || norm.includes('company') || norm.includes('client') || norm.includes('customer') || norm.includes('razon') || norm.includes('organizacion') || norm.includes('sociedad')) {
     return 'companyName';
   }
 
   // Temas de ayuda / Help Topic
-  if (norm.includes('tema') || norm.includes('help topic') || norm.includes('topic') || norm.includes('categoria')) {
+  if (norm.includes('tema') || norm.includes('help topic') || norm.includes('topic') || norm.includes('categoria') || norm.includes('category') || norm.includes('tipo')) {
     return 'helpTopic';
   }
 
   // Departamento
-  if (norm === 'departamento' || norm === 'department') {
+  if (norm === 'departamento' || norm === 'department' || norm === 'area') {
     return 'department';
   }
 
-  // Soporte / Proyecto / Servicio
-  if (norm.includes('soporte') || norm.includes('proyecto') || norm.includes('servicio') || norm.includes('asignacion') || norm.includes('modulo')) {
+  // Soporte / Proyecto / Servicio / Módulo
+  if (norm.includes('soporte') || norm.includes('proyecto') || norm.includes('project') || norm.includes('servicio') || norm.includes('service') || norm.includes('asignacion') || norm.includes('modulo') || norm.includes('module') || norm.includes('sistema')) {
     return 'serviceName';
   }
 
-  // Agente asignado / Consultor
-  if (norm.includes('agente') || norm.includes('consultor') || norm.includes('responsable') || norm === 'asignado' || norm === 'assignee' || norm === 'usuario') {
+  // Agente asignado / Consultor / Responsable
+  if (
+    norm.includes('agente') || norm.includes('consultor') || norm.includes('responsable') ||
+    norm === 'asignado' || norm === 'asignado a' || norm === 'assigned' || norm === 'assigned to' ||
+    norm === 'assignee' || norm === 'owner' || norm === 'propietario' ||
+    norm.includes('desarrollador') || norm.includes('developer') || norm.includes('analista') || norm === 'usuario'
+  ) {
     return 'assignedUserName';
   }
 
   // Prioridad
-  if (norm.includes('prioridad') || norm.includes('priority') || norm.includes('urgencia') || norm.includes('severidad')) {
+  if (norm.includes('prioridad') || norm.includes('priority') || norm.includes('urgencia') || norm.includes('severidad') || norm.includes('importancia')) {
     return 'priority';
   }
 
   // Estado actual
-  if (norm.includes('estado') || norm.includes('estatus') || norm.includes('status') || norm.includes('situacion')) {
+  if (norm.includes('estado') || norm.includes('estatus') || norm.includes('status') || norm.includes('situacion') || norm === 'stage' || norm === 'etapa' || norm === 'fase' || norm === 'state') {
     return 'status';
   }
 
@@ -249,6 +345,198 @@ function mapHeaderColumn(headerName) {
   }
 
   return null;
+}
+
+function scoreColumnValues(rows, colIdx, predicate) {
+  let nonEmpty = 0;
+  let matches = 0;
+  for (const r of rows) {
+    const val = String((r && r[colIdx]) || '').trim();
+    if (!val) continue;
+    nonEmpty++;
+    if (predicate(val)) matches++;
+  }
+  return { nonEmpty, matches, ratio: nonEmpty > 0 ? matches / nonEmpty : 0 };
+}
+
+function detectColumnsAndStartRow(rawRows, companies = [], users = []) {
+  const maxHeaderScan = Math.min(15, rawRows.length);
+  let headerRowIdx = -1;
+  let colMap = {};
+
+  for (let i = 0; i < maxHeaderScan; i++) {
+    const candidate = rawRows[i] || [];
+    const tempMap = {};
+    const ambiguousCols = [];
+    let matchedCount = 0;
+
+    candidate.forEach((cellVal, colIdx) => {
+      const mapped = mapHeaderColumn(cellVal);
+      if (!mapped) return;
+      if (mapped === 'ambiguousReq') {
+        ambiguousCols.push(colIdx);
+        matchedCount++;
+      } else if (tempMap[mapped] === undefined) {
+        tempMap[mapped] = colIdx;
+        matchedCount++;
+      }
+    });
+
+    // Resolver columnas ambiguas ("Requerimiento" / "Tarea") según los valores debajo
+    const sampleAfter = rawRows.slice(i + 1, i + 16);
+    for (const colIdx of ambiguousCols) {
+      if (tempMap.ticketCode === undefined && scoreColumnValues(sampleAfter, colIdx, isTicketCodeValue).ratio >= 0.5) {
+        tempMap.ticketCode = colIdx;
+      } else if (tempMap.title === undefined) {
+        tempMap.title = colIdx;
+      } else if (tempMap.description === undefined) {
+        tempMap.description = colIdx;
+      }
+    }
+
+    // Aceptar fila de encabezados si tiene ticketCode O al menos 2 encabezados conocidos (ej. Título + Descripción + Prioridad + Estado)
+    if (tempMap.ticketCode !== undefined || matchedCount >= 2) {
+      headerRowIdx = i;
+      colMap = tempMap;
+      break;
+    }
+  }
+
+  const dataStartIdx = headerRowIdx >= 0 ? headerRowIdx + 1 : 0;
+  const sampleRows = rawRows.slice(dataStartIdx, dataStartIdx + 20);
+  const maxCols = sampleRows.reduce((m, r) => Math.max(m, (r || []).length), 0);
+  const usedCols = new Set(Object.values(colMap));
+
+  // Si hubo encabezados pero faltó detectar ticketCode, inferir desde columnas con códigos (ej. col 0 = RD0077)
+  if (headerRowIdx >= 0 && colMap.ticketCode === undefined) {
+    let bestCodeCol = -1;
+    let bestRatio = 0;
+    for (let c = 0; c < maxCols; c++) {
+      if (usedCols.has(c)) continue;
+      const sc = scoreColumnValues(sampleRows, c, isTicketCodeValue);
+      if (sc.nonEmpty > 0 && sc.ratio >= 0.5 && sc.ratio > bestRatio) {
+        bestRatio = sc.ratio;
+        bestCodeCol = c;
+      }
+    }
+    if (bestCodeCol >= 0) {
+      colMap.ticketCode = bestCodeCol;
+      usedCols.add(bestCodeCol);
+    } else {
+      // Si alguna columna ya mapeada por coincidencia débil (ej. "Proyecto RD") contiene en realidad códigos RD0077, reclamarla como ticketCode
+      for (let c = 0; c < maxCols; c++) {
+        const sc = scoreColumnValues(sampleRows, c, isTicketCodeValue);
+        if (sc.nonEmpty > 0 && sc.ratio >= 0.7) {
+          for (const key of Object.keys(colMap)) {
+            if (colMap[key] === c) delete colMap[key];
+          }
+          colMap.ticketCode = c;
+          usedCols.add(c);
+          break;
+        }
+      }
+      if (colMap.ticketCode === undefined) {
+        colMap.ticketCode = 0;
+        usedCols.add(0);
+      }
+    }
+  }
+
+  // Si NO se detectaron encabezados en absoluto, inferir columnas de manera inteligente por su contenido
+  if (headerRowIdx === -1) {
+    // 1. Detectar ticketCode (preferir col 0 si tiene códigos)
+    for (let c = 0; c < maxCols; c++) {
+      const sc = scoreColumnValues(sampleRows, c, isTicketCodeValue);
+      if (sc.nonEmpty > 0 && sc.ratio >= 0.5) {
+        colMap.ticketCode = c;
+        usedCols.add(c);
+        break;
+      }
+    }
+    if (colMap.ticketCode === undefined) {
+      colMap.ticketCode = 0;
+      usedCols.add(0);
+    }
+
+    // 2. Detectar prioridad y estado por sus valores reales (High/Normal/Low, In progress/New/Test/Closed...)
+    for (let c = 0; c < maxCols; c++) {
+      if (usedCols.has(c)) continue;
+      const pr = scoreColumnValues(sampleRows, c, isPriorityValue);
+      if (pr.nonEmpty > 0 && pr.ratio >= 0.55 && colMap.priority === undefined) {
+        colMap.priority = c;
+        usedCols.add(c);
+        continue;
+      }
+      const st = scoreColumnValues(sampleRows, c, isStatusValue);
+      if (st.nonEmpty > 0 && st.ratio >= 0.55 && colMap.status === undefined) {
+        colMap.status = c;
+        usedCols.add(c);
+        continue;
+      }
+    }
+
+    // 3. Detectar Empresa o Consultor si coinciden con catálogos reales de la BD
+    const companyNorms = companies.map(x => normalizeText(x.name)).filter(Boolean);
+    for (let c = 0; c < maxCols; c++) {
+      if (usedCols.has(c)) continue;
+      if (colMap.companyName === undefined && companyNorms.length > 0) {
+        const sc = scoreColumnValues(sampleRows, c, (v) => {
+          const n = normalizeText(v);
+          return n.length > 1 && n.length <= 50 && companyNorms.some(cn => cn === n || cn.includes(n) || n.includes(cn));
+        });
+        if (sc.nonEmpty > 0 && sc.ratio >= 0.5) {
+          colMap.companyName = c;
+          usedCols.add(c);
+          continue;
+        }
+      }
+      if (colMap.assignedUserName === undefined && users.length > 0) {
+        const sc = scoreColumnValues(sampleRows, c, (v) => Boolean(matchConsultantByAgentName(users, v)));
+        if (sc.nonEmpty > 0 && sc.ratio >= 0.5) {
+          colMap.assignedUserName = c;
+          usedCols.add(c);
+          continue;
+        }
+      }
+    }
+
+    // 4. Las columnas de texto restantes a la izquierda pasan a título y descripción (NO a empresa/servicio)
+    for (let c = 0; c < maxCols; c++) {
+      if (usedCols.has(c)) continue;
+      const sc = scoreColumnValues(sampleRows, c, (v) => v.length > 0);
+      if (sc.nonEmpty === 0) continue;
+      if (colMap.title === undefined) {
+        colMap.title = c;
+        usedCols.add(c);
+      } else if (colMap.description === undefined) {
+        colMap.description = c;
+        usedCols.add(c);
+      }
+    }
+  } else {
+    // Incluso con encabezados, si falta priority o status, detectarlos por contenido en columnas no usadas
+    for (let c = 0; c < maxCols; c++) {
+      if (usedCols.has(c)) continue;
+      if (colMap.priority === undefined) {
+        const pr = scoreColumnValues(sampleRows, c, isPriorityValue);
+        if (pr.nonEmpty > 0 && pr.ratio >= 0.6) {
+          colMap.priority = c;
+          usedCols.add(c);
+          continue;
+        }
+      }
+      if (colMap.status === undefined) {
+        const st = scoreColumnValues(sampleRows, c, isStatusValue);
+        if (st.nonEmpty > 0 && st.ratio >= 0.6) {
+          colMap.status = c;
+          usedCols.add(c);
+          continue;
+        }
+      }
+    }
+  }
+
+  return { headerRowIdx, dataStartIdx, colMap };
 }
 
 async function computeTicketHoursMap(scopeFilter = {}) {
@@ -460,34 +748,6 @@ router.post('/import-excel', async (req, res) => {
       return res.status(400).json({ success: false, message: 'No se encontraron filas con datos en el archivo' });
     }
 
-    // Detectar fila de encabezados (buscar en las primeras 5 filas)
-    let headerRowIdx = -1;
-    let colMap = {};
-    for (let i = 0; i < Math.min(5, rawRows.length); i++) {
-      const candidate = rawRows[i];
-      const tempMap = {};
-      candidate.forEach((cellVal, colIdx) => {
-        const mapped = mapHeaderColumn(cellVal);
-        if (mapped && tempMap[mapped] === undefined) {
-          tempMap[mapped] = colIdx;
-        }
-      });
-      if (tempMap.ticketCode !== undefined) {
-        headerRowIdx = i;
-        colMap = tempMap;
-        break;
-      }
-    }
-
-    // Si no hubo encabezados reconocidos, asumir columna 0 = Ticket, columna 1 = Descripción, columna 2 = Empresa, columna 3 = Soporte/Proyecto
-    let dataStartIdx = 0;
-    if (headerRowIdx >= 0) {
-      dataStartIdx = headerRowIdx + 1;
-    } else {
-      colMap = { ticketCode: 0, title: 1, companyName: 2, serviceName: 3, assignedUserName: 4, priority: 5, status: 6 };
-      dataStartIdx = 0;
-    }
-
     // Precargar catálogos para vincular automáticamente Empresa, Soporte, Proyecto y Consultor
     const [companies, supports, projects, users] = await Promise.all([
       Company.find({}).select('companyId name').lean(),
@@ -495,6 +755,9 @@ router.post('/import-excel', async (req, res) => {
       Project.find({}).select('projectId name companyId').lean(),
       User.find({ role: 'consultor' }).select('userId name email').lean()
     ]);
+
+    // Detectar fila de encabezados y mapeo inteligente de columnas (osTicket, Requerimientos, Jira, Excel libre, etc.)
+    const { dataStartIdx, colMap } = detectColumnsAndStartRow(rawRows, companies, users);
 
     const matchByName = (list, rawName) => {
       const target = normalizeText(rawName);
@@ -522,28 +785,62 @@ router.post('/import-excel', async (req, res) => {
         skipped++;
         continue;
       }
+      // Omitir si se coló una fila de encabezado repetida
+      const headerLikeCode = mapHeaderColumn(ticketCode);
+      if (headerLikeCode === 'ticketCode' || headerLikeCode === 'ambiguousReq') {
+        skipped++;
+        continue;
+      }
 
       const ticketCodeNormalized = normalizeTicketCode(ticketCode);
-      const title = colMap.title !== undefined ? String(r[colMap.title] || '').trim() : '';
-      const rawCompany = colMap.companyName !== undefined ? String(r[colMap.companyName] || '').trim() : '';
-      const rawService = colMap.serviceName !== undefined ? String(r[colMap.serviceName] || '').trim() : '';
+      const rawTitle = colMap.title !== undefined ? String(r[colMap.title] || '').trim() : '';
+      let rawDescription = colMap.description !== undefined ? String(r[colMap.description] || '').trim() : '';
+      const title = rawTitle || rawDescription;
+      let description = (rawTitle && rawDescription && normalizeText(rawTitle) !== normalizeText(rawDescription))
+        ? rawDescription
+        : '';
+
+      let rawCompany = colMap.companyName !== undefined ? String(r[colMap.companyName] || '').trim() : '';
+      let rawService = colMap.serviceName !== undefined ? String(r[colMap.serviceName] || '').trim() : '';
       const helpTopic = colMap.helpTopic !== undefined ? String(r[colMap.helpTopic] || '').trim() : '';
       const department = colMap.department !== undefined ? String(r[colMap.department] || '').trim() : '';
       const requesterName = colMap.requesterName !== undefined ? String(r[colMap.requesterName] || '').trim() : '';
       const externalCreatedAt = colMap.externalCreatedAt !== undefined ? String(r[colMap.externalCreatedAt] || '').trim() : '';
       const isOverdue = colMap.isOverdue !== undefined ? parseBooleanFlag(r[colMap.isOverdue]) : false;
-      const rawConsultor = colMap.assignedUserName !== undefined ? String(r[colMap.assignedUserName] || '').trim() : '';
-      const priority = colMap.priority !== undefined ? normalizeTicketPriority(r[colMap.priority]) : 'Media';
-      const status = colMap.status !== undefined ? normalizeTicketStatus(r[colMap.status]) : 'Pendiente';
+      let rawConsultor = colMap.assignedUserName !== undefined ? String(r[colMap.assignedUserName] || '').trim() : '';
+      const rawPriority = colMap.priority !== undefined ? String(r[colMap.priority] || '').trim() : '';
+      const rawStatus = colMap.status !== undefined ? String(r[colMap.status] || '').trim() : '';
 
-      const matchedComp = matchByName(companies, rawCompany) || defaultCompObj;
+      // Guardas de sanidad: nunca contaminar Empresa, Servicio o Consultor con valores de prioridad, estado o descripciones largas
+      if (rawCompany && (isPriorityValue(rawCompany) || isStatusValue(rawCompany))) {
+        rawCompany = '';
+      }
+      if (rawService && (isPriorityValue(rawService) || isStatusValue(rawService))) {
+        rawService = '';
+      }
+      if (rawConsultor && (isPriorityValue(rawConsultor) || isStatusValue(rawConsultor))) {
+        rawConsultor = '';
+      }
+
+      const matchedCompFromFile = matchByName(companies, rawCompany);
+      if (rawCompany && !matchedCompFromFile && rawCompany.length > 55) {
+        if (!description && normalizeText(rawCompany) !== normalizeText(title)) {
+          description = rawCompany;
+        }
+        rawCompany = '';
+      }
+
+      const priority = rawPriority ? normalizeTicketPriority(rawPriority) : 'Media';
+      const status = rawStatus ? normalizeTicketStatus(rawStatus) : 'Pendiente';
+
+      const matchedComp = matchedCompFromFile || defaultCompObj;
       if (assignedCompanies && matchedComp && !assignedCompanies.includes(matchedComp.companyId)) {
         skipped++;
         continue;
       }
 
       const companyId = matchedComp ? matchedComp.companyId : null;
-      const companyName = matchedComp ? matchedComp.name : rawCompany;
+      const companyName = matchedComp ? matchedComp.name : (defaultCompObj ? defaultCompObj.name : rawCompany);
 
       const scopedSupports = companyId ? supports.filter(s => s.companyId === companyId) : supports;
       const scopedProjects = companyId ? projects.filter(p => p.companyId === companyId) : projects;
@@ -559,24 +856,21 @@ router.post('/import-excel', async (req, res) => {
       });
 
       if (existing) {
-        if (title) existing.title = title;
-        if (companyId) existing.companyId = companyId;
-        if (companyName) existing.companyName = companyName;
-        if (matchedSup) existing.supportId = matchedSup.supportId;
-        if (matchedPrj) existing.projectId = matchedPrj.projectId;
-        if (resolvedServiceName) existing.serviceName = resolvedServiceName;
+        existing.title = title || existing.title;
+        existing.description = description;
+        existing.companyId = companyId;
+        existing.companyName = companyName;
+        existing.supportId = matchedSup ? matchedSup.supportId : null;
+        existing.projectId = matchedPrj ? matchedPrj.projectId : null;
+        existing.serviceName = resolvedServiceName;
         if (helpTopic) existing.helpTopic = helpTopic;
         if (department) existing.department = department;
         if (requesterName) existing.requesterName = requesterName;
         if (externalCreatedAt) existing.externalCreatedAt = externalCreatedAt;
         if (colMap.isOverdue !== undefined) existing.isOverdue = isOverdue;
-        if (matchedUser) {
-          existing.assignedUserId = matchedUser.userId;
-          existing.assignedUserName = matchedUser.name;
-        } else if (rawConsultor) {
-          existing.assignedUserName = rawConsultor;
-        }
-        existing.priority = priority || existing.priority;
+        existing.assignedUserId = matchedUser ? matchedUser.userId : null;
+        existing.assignedUserName = matchedUser ? matchedUser.name : rawConsultor;
+        existing.priority = priority;
         existing.status = status;
         existing.importedBy = req.user.userId;
         existing.updatedAt = new Date();
@@ -588,6 +882,7 @@ router.post('/import-excel', async (req, res) => {
           ticketCode,
           ticketCodeNormalized,
           title,
+          description,
           companyId,
           companyName,
           supportId: matchedSup ? matchedSup.supportId : null,
@@ -615,7 +910,7 @@ router.post('/import-excel', async (req, res) => {
     res.json({
       success: true,
       message: `Importación completada: ${created} creado(s), ${updated} actualizado(s)${skipped ? `, ${skipped} omitido(s)` : ''}.`,
-      summary: { created, updated, skipped, total: created + updated }
+      summary: { created, updated, skipped, total: created + updated, detectedColumns: colMap }
     });
   } catch (error) {
     console.error('❌ Error importando tickets desde Excel:', error);
@@ -752,6 +1047,41 @@ router.put('/:ticketId', async (req, res) => {
   }
 });
 
+// POST /api/tickets/bulk-delete — Eliminar múltiples tickets seleccionados
+router.post('/bulk-delete', async (req, res) => {
+  if (!isAnyAdmin(req)) {
+    return res.status(403).json({ success: false, message: 'Acceso denegado: Se requiere rol de administrador' });
+  }
+
+  try {
+    const ticketIds = Array.isArray(req.body?.ticketIds)
+      ? req.body.ticketIds.map(id => String(id || '').trim()).filter(Boolean)
+      : [];
+    if (ticketIds.length === 0) {
+      return res.status(400).json({ success: false, message: 'Debes seleccionar al menos un ticket para eliminar' });
+    }
+
+    const filter = { ticketId: { $in: ticketIds } };
+    if (isOperationalAdmin(req)) {
+      const assignedCompanies = await getAssignedCompanyIds(req);
+      filter.$or = [
+        { companyId: { $in: assignedCompanies } },
+        { companyId: null }
+      ];
+    }
+
+    const result = await PendingTicket.deleteMany(filter);
+    res.json({
+      success: true,
+      deletedCount: result.deletedCount || 0,
+      message: `Se eliminaron ${result.deletedCount || 0} ticket(s) correctamente`
+    });
+  } catch (error) {
+    console.error('❌ Error eliminando tickets en lote:', error);
+    res.status(500).json({ success: false, message: error.message || 'Error eliminando tickets' });
+  }
+});
+
 // DELETE /api/tickets/:ticketId — Eliminar ticket
 router.delete('/:ticketId', async (req, res) => {
   if (!isAnyAdmin(req)) {
@@ -779,5 +1109,15 @@ router.delete('/:ticketId', async (req, res) => {
     res.status(500).json({ success: false, message: error.message || 'Error eliminando ticket' });
   }
 });
+
+router._helpers = {
+  mapHeaderColumn,
+  detectColumnsAndStartRow,
+  normalizeTicketStatus,
+  normalizeTicketPriority,
+  isPriorityValue,
+  isStatusValue,
+  isTicketCodeValue
+};
 
 module.exports = router;

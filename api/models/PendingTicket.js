@@ -22,6 +22,11 @@ const pendingTicketSchema = new mongoose.Schema({
     default: '',
     trim: true
   },
+  description: {
+    type: String,
+    default: '',
+    trim: true
+  },
   companyId: {
     type: String,
     default: null

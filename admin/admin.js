@@ -17304,14 +17304,14 @@ async function loadPagePendingTickets() {
     const tbody = document.getElementById('pagePendingTicketsBody');
     const statusFilter = document.getElementById('pageTicketsStatusFilter')?.value || 'active';
     if (tbody) {
-        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:26px; color:#64748b;"><i class="fa-solid fa-spinner fa-spin"></i> Cargando tickets abiertos...</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; padding:26px; color:#64748b;"><i class="fa-solid fa-spinner fa-spin"></i> Cargando tickets abiertos...</td></tr>';
     }
     const res = await window.PortalDB.getPendingTickets({ status: statusFilter });
     if (res && res.success) {
         adminPendingTicketsCache = Array.isArray(res.data) ? res.data : [];
         renderPagePendingTicketsTable();
     } else if (tbody) {
-        tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:26px; color:#ef4444;">Error cargando tickets: ${escapeAdminHtml(res?.message || 'Error')}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="9" style="text-align:center; padding:26px; color:#ef4444;">Error cargando tickets: ${escapeAdminHtml(res?.message || 'Error')}</td></tr>`;
     }
 }
 
@@ -17326,18 +17326,23 @@ function renderPagePendingTicketsTable() {
         return (
             String(t.ticketCode || '').toLowerCase().includes(q) ||
             String(t.title || '').toLowerCase().includes(q) ||
+            String(t.description || '').toLowerCase().includes(q) ||
             String(t.companyName || '').toLowerCase().includes(q) ||
             String(t.serviceName || '').toLowerCase().includes(q) ||
             String(t.assignedUserName || '').toLowerCase().includes(q)
         );
     });
 
+    const selectAllEl = document.getElementById('pageTicketsSelectAll');
+    if (selectAllEl) selectAllEl.checked = false;
+
     if (countBadge) {
         countBadge.textContent = `${filtered.length} ticket${filtered.length === 1 ? '' : 's'}`;
     }
 
     if (filtered.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:32px; color:#94a3b8;">No hay tickets registrados. Haz clic en <strong>Cargar Excel</strong> o en <strong>Crear Ticket Manual</strong> para agregarlos.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; padding:32px; color:#94a3b8;">No hay tickets registrados. Haz clic en <strong>Cargar Excel</strong> o en <strong>Crear Ticket Manual</strong> para agregarlos.</td></tr>';
+        updatePageTicketsBulkBar();
         return;
     }
 
@@ -17354,14 +17359,22 @@ function renderPagePendingTicketsTable() {
                 ? 'background:#f1f5f9; color:#475569;'
                 : 'background:#fef3c7; color:#b45309;';
 
+        const descSnippet = (t.description && t.description.trim() && t.description.trim().toLowerCase() !== String(t.title || '').trim().toLowerCase())
+            ? `<div style="color:#64748b; font-size:0.76rem; margin-top:3px; line-height:1.35;" title="${escapeAdminHtml(t.description)}">${escapeAdminHtml(t.description.length > 130 ? t.description.slice(0, 127) + '...' : t.description)}</div>`
+            : '';
+
         return `
             <tr>
+                <td style="text-align:center;">
+                    <input type="checkbox" class="page-ticket-row-chk" value="${escapeAdminHtml(t.ticketId)}" onchange="updatePageTicketsBulkBar()">
+                </td>
                 <td>
                     <code style="background:#e0f2fe; color:#0369a1; padding:3px 8px; border-radius:6px; font-weight:700; font-size:0.84rem;">${escapeAdminHtml(t.ticketCode)}</code>
                     ${t.isOverdue ? '<div style="margin-top:3px;"><span style="background:#fee2e2; color:#b91c1c; font-size:0.68rem; font-weight:700; padding:1px 6px; border-radius:999px;">Atrasado</span></div>' : ''}
                 </td>
-                <td style="max-width:280px; font-size:0.85rem;">
-                    <div>${escapeAdminHtml(t.title || '—')}</div>
+                <td style="max-width:300px; font-size:0.85rem;">
+                    <div style="font-weight:500;">${escapeAdminHtml(t.title || '—')}</div>
+                    ${descSnippet}
                     ${t.helpTopic ? `<div style="color:#0369a1; font-size:0.74rem; margin-top:2px;"><i class="fa-solid fa-tag"></i> ${escapeAdminHtml(t.helpTopic)}</div>` : ''}
                 </td>
                 <td style="font-size:0.83rem;">
@@ -17386,6 +17399,52 @@ function renderPagePendingTicketsTable() {
             </tr>
         `;
     }).join('');
+    updatePageTicketsBulkBar();
+}
+
+function toggleAllPageTicketsSelection(checked) {
+    document.querySelectorAll('.page-ticket-row-chk').forEach(chk => {
+        chk.checked = Boolean(checked);
+    });
+    updatePageTicketsBulkBar();
+}
+
+function updatePageTicketsBulkBar() {
+    const chks = Array.from(document.querySelectorAll('.page-ticket-row-chk'));
+    const selected = chks.filter(c => c.checked);
+    const btn = document.getElementById('pageTicketsBulkDeleteBtn');
+    const cnt = document.getElementById('pageTicketsSelectedCount');
+    const selectAll = document.getElementById('pageTicketsSelectAll');
+    if (cnt) cnt.textContent = String(selected.length);
+    if (btn) btn.style.display = selected.length > 0 ? 'inline-flex' : 'none';
+    if (selectAll) {
+        selectAll.checked = chks.length > 0 && selected.length === chks.length;
+    }
+}
+
+async function bulkDeleteSelectedPageTickets() {
+    const selectedIds = Array.from(document.querySelectorAll('.page-ticket-row-chk:checked'))
+        .map(c => c.value)
+        .filter(Boolean);
+    if (selectedIds.length === 0) return;
+
+    const confirmed = await window.ArvicDialog.confirm({
+        title: 'Eliminar Tickets Seleccionados',
+        message: `¿Deseas eliminar los ${selectedIds.length} ticket(s) seleccionados del catálogo?\n\nLas horas ya registradas en reportes previos no se borrarán.`,
+        confirmText: `Eliminar (${selectedIds.length})`,
+        cancelText: 'Cancelar',
+        variant: 'danger',
+        icon: 'fa-trash-can'
+    });
+    if (!confirmed) return;
+
+    const res = await window.PortalDB.bulkDeletePendingTickets(selectedIds);
+    if (res && res.success) {
+        if (window.NotificationUtils) window.NotificationUtils.success(res.message || `${selectedIds.length} ticket(s) eliminados`);
+        await loadPagePendingTickets();
+    } else {
+        if (window.NotificationUtils) window.NotificationUtils.error(res?.message || 'Error eliminando tickets seleccionados');
+    }
 }
 
 async function updatePagePendingTicketStatus(ticketId, newStatus) {
@@ -17425,6 +17484,9 @@ window.updatePageTicketServicesByCompany = updatePageTicketServicesByCompany;
 window.submitPageNewTicket = submitPageNewTicket;
 window.loadPagePendingTickets = loadPagePendingTickets;
 window.renderPagePendingTicketsTable = renderPagePendingTicketsTable;
+window.toggleAllPageTicketsSelection = toggleAllPageTicketsSelection;
+window.updatePageTicketsBulkBar = updatePageTicketsBulkBar;
+window.bulkDeleteSelectedPageTickets = bulkDeleteSelectedPageTickets;
 window.updatePagePendingTicketStatus = updatePagePendingTicketStatus;
 window.deletePagePendingTicket = deletePagePendingTicket;
 
