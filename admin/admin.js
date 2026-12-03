@@ -1206,7 +1206,14 @@ async function createAssignment() {
 }
 
 async function deleteProjectAssignment(assignmentId) {
-    if (!confirm('¿Está seguro de eliminar esta asignación de proyecto?')) {
+    const ok = await window.ArvicDialog.confirm({
+        title: 'Eliminar Asignación de Proyecto',
+        message: '¿Estás seguro de eliminar esta asignación de proyecto?',
+        confirmText: 'Eliminar',
+        variant: 'danger',
+        icon: 'fa-trash-can'
+    });
+    if (!ok) {
         return;
     }
     
@@ -1221,7 +1228,14 @@ async function deleteProjectAssignment(assignmentId) {
 }
 
 async function deleteAssignment(assignmentId) {
-    if (!confirm('¿Está seguro de eliminar esta asignación?')) {
+    const ok = await window.ArvicDialog.confirm({
+        title: 'Eliminar Asignación',
+        message: '¿Estás seguro de eliminar esta asignación?',
+        confirmText: 'Eliminar',
+        variant: 'danger',
+        icon: 'fa-trash-can'
+    });
+    if (!ok) {
         return;
     }
 
@@ -2758,8 +2772,15 @@ async function approveReport(reportId) {
         // Confirmar acción
         const confirmText = isOpAdmin
             ? '¿Validar este reporte y enviarlo al Super Administrador para aprobación final?'
-            : '¿Está seguro de dar Aprobación Final a este reporte?';
-        if (!confirm(confirmText)) {
+            : '¿Estás seguro de dar Aprobación Final a este reporte?';
+        const ok = await window.ArvicDialog.confirm({
+            title: isOpAdmin ? 'Validar Reporte' : 'Aprobación Final de Reporte',
+            message: confirmText,
+            confirmText: isOpAdmin ? 'Validar' : 'Aprobar',
+            variant: 'success',
+            icon: 'fa-circle-check'
+        });
+        if (!ok) {
             return;
         }
         
@@ -2814,7 +2835,16 @@ async function rejectReport(reportId) {
     
     try {
         // Pedir razón del rechazo
-        const reason = prompt('Por favor, indique la razón del rechazo:');
+        const reason = await window.ArvicDialog.prompt({
+            title: 'Rechazar Reporte',
+            message: 'Indica el motivo del rechazo para que el consultor pueda corregirlo:',
+            placeholder: 'Escribe el motivo del rechazo...',
+            confirmText: 'Rechazar Reporte',
+            variant: 'danger',
+            icon: 'fa-circle-xmark',
+            multiline: true,
+            required: true
+        });
         
         if (!reason) {
             console.log('Rechazo cancelado - no se proporcionó razón');
@@ -4902,7 +4932,14 @@ async function handleCreateCompany(event) {
 
 
 async function deleteCompany(companyId) { 
-    if (!confirm('¿Está seguro de eliminar esta empresa? Se eliminarán también todas las asignaciones relacionadas.')) {
+    const ok = await window.ArvicDialog.confirm({
+        title: 'Eliminar Empresa',
+        message: '¿Estás seguro de eliminar esta empresa?\nSe eliminarán también todas las asignaciones relacionadas.',
+        confirmText: 'Eliminar Empresa',
+        variant: 'danger',
+        icon: 'fa-building-circle-xmark'
+    });
+    if (!ok) {
         return;
     }
 
@@ -4965,7 +5002,14 @@ async function handleCreateProject(event) {
 }
 
 async function deleteProject(projectId) {
-    if (!confirm('¿Está seguro de eliminar este proyecto? Se eliminarán también todas las asignaciones relacionadas.')) {
+    const ok = await window.ArvicDialog.confirm({
+        title: 'Eliminar Proyecto',
+        message: '¿Estás seguro de eliminar este proyecto?\nSe eliminarán también todas las asignaciones relacionadas.',
+        confirmText: 'Eliminar Proyecto',
+        variant: 'danger',
+        icon: 'fa-trash-can'
+    });
+    if (!ok) {
         return;
     }
 
@@ -5060,7 +5104,14 @@ async function handleCreateSupport(event) {  // ✅ Agrega async
 }
 
 async function deleteSupport(supportId) {
-    if (!confirm('¿Está seguro de eliminar este soporte?')) {
+    const ok = await window.ArvicDialog.confirm({
+        title: 'Eliminar Soporte',
+        message: '¿Estás seguro de eliminar este soporte?',
+        confirmText: 'Eliminar Soporte',
+        variant: 'danger',
+        icon: 'fa-trash-can'
+    });
+    if (!ok) {
         return;
     }
 
@@ -5137,7 +5188,14 @@ async function handleCreateModule(event) {  // ✅ Agrega async
 }
 
 async function deleteModule(moduleId) {
-    if (!confirm('¿Está seguro de eliminar este módulo?')) {
+    const ok = await window.ArvicDialog.confirm({
+        title: 'Eliminar Módulo',
+        message: '¿Estás seguro de eliminar este módulo?',
+        confirmText: 'Eliminar Módulo',
+        variant: 'danger',
+        icon: 'fa-trash-can'
+    });
+    if (!ok) {
         return;
     }
 
@@ -6208,7 +6266,14 @@ async function refreshGeneratedReportsList() {
 }
 
 async function deleteGeneratedReportFromHistory(reportId) {
-    if (!confirm('¿Está seguro de eliminar este reporte del historial? Esta acción no eliminará el archivo descargado.')) {
+    const ok = await window.ArvicDialog.confirm({
+        title: 'Eliminar Reporte del Historial',
+        message: '¿Estás seguro de eliminar este reporte del historial?\nEsta acción no eliminará el archivo descargado.',
+        confirmText: 'Eliminar',
+        variant: 'danger',
+        icon: 'fa-trash-can'
+    });
+    if (!ok) {
         return;
     }
     
@@ -9005,7 +9070,7 @@ function generateProjectsSection() {
 /**
  * Editar celda de proyecto en la vista previa
  */
-function editProjectCell(rowIndex, field) {
+async function editProjectCell(rowIndex, field) {
     console.log(`✏️ Editando proyecto fila ${rowIndex}, campo ${field}`);
     
     const row = editablePreviewData[rowIndex];
@@ -9027,13 +9092,23 @@ function editProjectCell(rowIndex, field) {
     
     // Solicitar nuevo valor
     const fieldName = field === 'time' ? 'Horas' : 'Tarifa';
-    const newValue = prompt(`Editar ${fieldName} para ${row.moduleName}:`, currentValue);
+    const newValue = await window.ArvicDialog.prompt({
+        title: `Editar ${fieldName}`,
+        message: `Ingresa el nuevo valor de ${fieldName.toLowerCase()} para "${row.moduleName}".`,
+        defaultValue: String(currentValue),
+        inputType: 'number',
+        confirmText: 'Aplicar cambio',
+        variant: 'primary',
+        icon: field === 'time' ? 'fa-clock' : 'fa-dollar-sign',
+        required: true
+    });
     
     if (newValue === null) return; // Usuario canceló
     
     const numValue = parseFloat(newValue);
     if (isNaN(numValue) || numValue < 0) {
-        alert('❌ Por favor ingrese un número válido mayor o igual a 0');
+        if (window.NotificationUtils) window.NotificationUtils.warning('Por favor ingrese un número válido mayor o igual a 0');
+        else await window.ArvicDialog.alert({ title: 'Valor inválido', message: 'Por favor ingrese un número válido mayor o igual a 0.', variant: 'warning' });
         return;
     }
     
@@ -9269,8 +9344,16 @@ function updateGeneralTotals() {
 /**
  * Restaurar valores originales
  */
-function restoreOriginalValues() {
-    if (!confirm('¿Está seguro de restaurar todos los valores originales? Se perderán los cambios realizados.')) {
+async function restoreOriginalValues() {
+    const confirmed = await window.ArvicDialog.confirm({
+        title: 'Restaurar Valores Originales',
+        message: '¿Estás seguro de restaurar todos los valores originales?\n\nSe perderán los ajustes manuales realizados en esta vista previa.',
+        confirmText: 'Sí, restaurar',
+        cancelText: 'Cancelar',
+        variant: 'warning',
+        icon: 'fa-rotate-left'
+    });
+    if (!confirmed) {
         return;
     }
     
@@ -10775,31 +10858,17 @@ async function editTarifaInline(assignmentId, campo) {
         const nombreCampo = campo === 'costoConsultor' ? 'Costo Consultor' : 'Costo Cliente';
         const msg = `¿Confirmar cambio de ${nombreCampo}?\n\nValor actual: ${formatCurrency(valorActual)}\nNuevo valor: ${formatCurrency(nuevoValor)}`;
         
-        openConfirmModal('Confirmar Tarifa', msg, async () => {
+        openConfirmModal('Confirmar Cambio de Tarifa', msg, async () => {
             await saveTarifaEdit(tarifa.tarifarioId, campo, nuevoValor);
             await loadTarifario();
             guardando = false;
-        });
-        
-        // Remove editing classes if cancelled (needs to be handled by openConfirmModal ideally, but let's just restore original content to prevent stuck UI)
-        document.getElementById('closeConfirmEntityModal').addEventListener('click', () => {
+        }, () => {
             if (element.classList.contains('editing')) {
                 element.innerHTML = originalContent;
                 element.classList.remove('editing');
-                guardando = false;
             }
-        }, { once: true });
-        
-        const cancelBtn = document.querySelector('#confirmEntityModal .btn-secondary');
-        if (cancelBtn) {
-            cancelBtn.addEventListener('click', () => {
-                if (element.classList.contains('editing')) {
-                    element.innerHTML = originalContent;
-                    element.classList.remove('editing');
-                    guardando = false;
-                }
-            }, { once: true });
-        }
+            guardando = false;
+        });
         
     };
     
@@ -11951,8 +12020,15 @@ async function editTask(taskAssignmentId) {
  * Desactivar tarea
  */
 async function deactivateTask(taskId) {
-
-    if (!confirm('¿Estás seguro de desactivar esta tarea? La tarea seguirá en el historial pero no estará visible')) {
+    const confirmed = await window.ArvicDialog.confirm({
+        title: 'Desactivar Tarea',
+        message: '¿Estás seguro de desactivar esta tarea?\n\nLa tarea seguirá en el historial, pero dejará de estar visible para nuevas capturas.',
+        confirmText: 'Sí, desactivar',
+        cancelText: 'Cancelar',
+        variant: 'danger',
+        icon: 'fa-ban'
+    });
+    if (!confirmed) {
         return;
     }
     
@@ -12669,7 +12745,15 @@ window.approveSelectedReports = async function() {
     const confirmMsg = isOpAdmin
         ? `¿Validar los ${reportIds.length} reporte(s) seleccionados y enviarlos al Super Administrador para aprobación final?`
         : `¿Está seguro de dar Aprobación Final a los ${reportIds.length} reportes seleccionados de manera masiva?`;
-    if (!confirm(confirmMsg)) {
+    const confirmed = await window.ArvicDialog.confirm({
+        title: isOpAdmin ? 'Validación Masiva de Reportes' : 'Aprobación Final Masiva',
+        message: confirmMsg,
+        confirmText: isOpAdmin ? `Validar (${reportIds.length})` : `Aprobar (${reportIds.length})`,
+        cancelText: 'Cancelar',
+        variant: 'success',
+        icon: 'fa-check-double'
+    });
+    if (!confirmed) {
         return;
     }
     
@@ -13614,7 +13698,15 @@ async function approveTimesheet(timesheetId) {
         : (isPartial
             ? `¿Dar Aprobación Final a los ${targetIds.length} registro(s) pendientes de este timesheet? (Los días ya aprobados permanecerán intactos.)`
             : (ts?.status === 'Validado' ? '¿Confirmar la Aprobación Final de este timesheet validado?' : '¿Aprobar este timesheet semanal?'));
-    if (!confirm(confirmMsg)) return false;
+    const confirmed = await window.ArvicDialog.confirm({
+        title: isOpAdmin ? 'Validar Timesheet' : 'Aprobar Timesheet',
+        message: confirmMsg,
+        confirmText: isOpAdmin ? 'Sí, validar' : 'Sí, aprobar',
+        cancelText: 'Cancelar',
+        variant: 'success',
+        icon: 'fa-circle-check'
+    });
+    if (!confirmed) return false;
 
     _processingTimesheets.add(timesheetId);
     setTimesheetActionButtonsLoading(timesheetId, true, 'approve');
@@ -13698,9 +13790,18 @@ async function rejectTimesheet(timesheetId) {
         : ((rawPending.length + rawValidated.length > 0) ? [...new Set([...rawPending, ...rawValidated])] : ((ts && Array.isArray(ts.generatedReportIds)) ? ts.generatedReportIds : []));
     const isPartial = ts && Array.isArray(ts.generatedReportIds) && pendingIds.length > 0 && pendingIds.length < ts.generatedReportIds.length;
 
-    const reason = prompt(isPartial
-        ? `Motivo del rechazo para los ${pendingIds.length} registro(s) pendientes (opcional):`
-        : 'Motivo del rechazo (opcional):');
+    const reason = await window.ArvicDialog.prompt({
+        title: 'Rechazar Timesheet',
+        message: isPartial
+            ? `Indica el motivo del rechazo para los ${pendingIds.length} registro(s) pendientes (opcional).`
+            : 'Indica el motivo del rechazo para notificar al consultor (opcional).',
+        placeholder: 'Ej. Falta adjuntar evidencia o detallar actividades...',
+        confirmText: 'Rechazar timesheet',
+        cancelText: 'Cancelar',
+        variant: 'danger',
+        icon: 'fa-circle-xmark',
+        multiline: true
+    });
     if (reason === null) return false; // User cancelled
 
     _processingTimesheets.add(timesheetId);
@@ -13784,7 +13885,17 @@ async function reopenApprovedTimesheet(timesheetId) {
         return false;
     }
 
-    const reason = prompt('Motivo o indicación para habilitar la corrección al consultor:', 'Autorizado por Administración para corrección');
+    const reason = await window.ArvicDialog.prompt({
+        title: 'Habilitar Corrección de Timesheet',
+        message: 'Escribe el motivo o indicación para que el consultor pueda editar y reenviar esta semana.',
+        defaultValue: 'Autorizado por Administración para corrección',
+        placeholder: 'Motivo de reapertura...',
+        confirmText: 'Habilitar corrección',
+        cancelText: 'Cancelar',
+        variant: 'warning',
+        icon: 'fa-unlock-keyhole',
+        multiline: true
+    });
     if (reason === null) return false;
 
     _processingTimesheets.add(timesheetId);
@@ -13870,10 +13981,27 @@ async function resolveAdminTimesheetOvertime(timesheetId, decision, triggerBtn =
 
     let expandMaxHours = false;
     if (decision === 'Autorizada Cliente') {
-        expandMaxHours = confirm('¿Deseas ampliar automáticamente la bolsa de horas (maxHours) del proyecto/soporte con estas horas extras autorizadas por el cliente?\n\nAceptar = Sí, ampliar bolsa | Cancelar = Solo marcar como autorizadas sin cambiar bolsa');
+        expandMaxHours = await window.ArvicDialog.confirm({
+            title: 'Ampliar Bolsa de Horas',
+            message: '¿Deseas ampliar automáticamente la bolsa de horas (maxHours) del proyecto o soporte con estas horas extras autorizadas por el cliente?',
+            confirmText: 'Sí, ampliar bolsa',
+            cancelText: 'No, solo autorizar',
+            variant: 'primary',
+            icon: 'fa-clock-rotate-left'
+        });
     }
 
-    const notePrompt = prompt(`Nota o acuerdo con el cliente para "${decision}" (opcional):`, '');
+    const notePrompt = await window.ArvicDialog.prompt({
+        title: `Resolver Horas Extras: ${decision}`,
+        message: `Agrega una nota o acuerdo con el cliente para "${decision}" (opcional).`,
+        defaultValue: '',
+        placeholder: 'Ej. Autorizado por correo el lunes...',
+        confirmText: 'Guardar resolución',
+        cancelText: 'Cancelar',
+        variant: decision === 'Rechazada' ? 'danger' : 'primary',
+        icon: 'fa-note-sticky',
+        multiline: true
+    });
     if (notePrompt === null) return; // Usuario canceló
     const note = notePrompt.trim();
 
@@ -14091,7 +14219,17 @@ window.openAdminTimesheetPermissionsModal = openAdminTimesheetPermissionsModal;
 
 async function rejectTimesheetPermissionRequest(userId, weekStart, requestType) {
     const label = requestType === 'weekend' ? 'fin de semana (Sáb/Dom)' : 'envío extemporáneo';
-    const reason = prompt(`Motivo para rechazar la solicitud de ${label} (opcional):`, '');
+    const reason = await window.ArvicDialog.prompt({
+        title: 'Rechazar Solicitud de Permiso',
+        message: `Indica el motivo para rechazar la solicitud de ${label} (opcional).`,
+        defaultValue: '',
+        placeholder: 'Motivo del rechazo...',
+        confirmText: 'Rechazar solicitud',
+        cancelText: 'Cancelar',
+        variant: 'danger',
+        icon: 'fa-ban',
+        multiline: true
+    });
     if (reason === null) return;
     const flags = requestType === 'weekend'
         ? { rejectWeekend: true, rejectReason: reason.trim() }
@@ -15143,10 +15281,40 @@ function initializeTablePaginationObserver() {
 /**
  * Helper para abrir el modal de confirmación
  */
-function openConfirmModal(title, message, onConfirm) {
+function openConfirmModal(title, message, onConfirm, onCancel = null) {
+    if (window.ArvicDialog) {
+        const lower = `${title || ''} ${message || ''}`.toLowerCase();
+        const isDanger = /(eliminar|desactivar|borrar|rechazar|revocar|quitar)/.test(lower);
+        const isWarning = !isDanger && /(restablecer|reiniciar|reabrir|restaurar)/.test(lower);
+        const variant = isDanger ? 'danger' : (isWarning ? 'warning' : 'primary');
+        const icon = isDanger ? 'fa-trash-can' : (isWarning ? 'fa-triangle-exclamation' : 'fa-circle-question');
+        const confirmText = lower.includes('desactivar')
+            ? 'Sí, desactivar'
+            : (lower.includes('eliminar') ? 'Sí, eliminar' : 'Confirmar');
+
+        window.ArvicDialog.confirm({
+            title: title || 'Confirmar Acción',
+            message: message || '',
+            confirmText,
+            cancelText: 'Cancelar',
+            variant,
+            icon
+        }).then(async (confirmed) => {
+            if (!confirmed) {
+                if (typeof onCancel === 'function') onCancel();
+                return;
+            }
+            try {
+                await onConfirm();
+            } catch (e) {
+                console.error('Error al ejecutar confirmación:', e);
+            }
+        });
+        return;
+    }
+
     const modal = document.getElementById('confirmEntityModal');
     if (!modal) {
-        if (confirm(message)) onConfirm();
         return;
     }
     document.getElementById('confirmEntityTitle').textContent = title;
@@ -15172,9 +15340,20 @@ function openConfirmModal(title, message, onConfirm) {
  * Helper para abrir el modal de información 
  */
 function openInfoModal(title, message) {
+    if (window.ArvicDialog) {
+        window.ArvicDialog.alert({
+            title: title || 'Información',
+            message: message || '',
+            buttonText: 'Entendido',
+            variant: 'info',
+            icon: 'fa-circle-info'
+        });
+        return;
+    }
+
     const modal = document.getElementById('infoEntityModal');
     if (!modal) {
-        alert(message);
+        if (window.NotificationUtils) window.NotificationUtils.info(message);
         return;
     }
     document.getElementById('infoEntityTitle').textContent = title;
@@ -15303,11 +15482,25 @@ window.editUser = editUser;
  * Helper para abrir el modal de edición genérico
  */
 function openEditModal(title, currentValue, onSave) {
+    if (window.ArvicDialog) {
+        window.ArvicDialog.prompt({
+            title: title || 'Editar Elemento',
+            message: 'Actualiza el nombre o valor y guarda los cambios.',
+            defaultValue: currentValue || '',
+            placeholder: 'Ingresa el nuevo nombre...',
+            confirmText: 'Guardar cambios',
+            cancelText: 'Cancelar',
+            variant: 'primary',
+            icon: 'fa-pen-to-square',
+            required: true
+        }).then((val) => {
+            if (val && val.trim()) onSave(val.trim());
+        });
+        return;
+    }
+
     const modal = document.getElementById('editEntityModal');
     if (!modal) {
-        // Fallback si no está el modal en el DOM
-        const val = prompt(title, currentValue);
-        if (val && val.trim()) onSave(val.trim());
         return;
     }
     
@@ -15871,7 +16064,15 @@ async function renderMachotesSection() {
 }
 
 async function resetMachoteToBase(machoteId) {
-    if (!confirm('¿Desea restablecer esta plantilla a su versión borrador base (.doc) original?')) return;
+    const confirmed = await window.ArvicDialog.confirm({
+        title: 'Restablecer Plantilla Base',
+        message: '¿Deseas restablecer esta plantilla a su versión borrador base (.doc) original?\n\nEl archivo personalizado actual será sustituido.',
+        confirmText: 'Sí, restablecer',
+        cancelText: 'Cancelar',
+        variant: 'warning',
+        icon: 'fa-rotate-left'
+    });
+    if (!confirmed) return;
     try {
         const token = localStorage.getItem('arvic_token') || sessionStorage.getItem('arvic_token');
         const url = window.getArvicApiUrl ? window.getArvicApiUrl(`/api/expedientes/machotes/${machoteId}/reset`) : `/api/expedientes/machotes/${machoteId}/reset`;
@@ -15881,14 +16082,16 @@ async function resetMachoteToBase(machoteId) {
         });
         const json = await res.json();
         if (json.success) {
-            alert('Plantilla restablecida a su versión base original.');
+            if (window.NotificationUtils) window.NotificationUtils.success('Plantilla restablecida a su versión base original.');
+            else await window.ArvicDialog.alert({ title: 'Plantilla restablecida', message: 'La plantilla fue restablecida a su versión base original.', variant: 'success' });
             loadMachotesGrid();
         } else {
-            alert(`Error: ${json.message}`);
+            if (window.NotificationUtils) window.NotificationUtils.error(json.message || 'No se pudo restablecer la plantilla.');
+            else await window.ArvicDialog.alert({ title: 'Error', message: json.message || 'No se pudo restablecer la plantilla.', variant: 'danger' });
         }
     } catch (e) {
         console.error('Error restableciendo machote:', e);
-        alert('Error al restablecer la plantilla.');
+        if (window.NotificationUtils) window.NotificationUtils.error('Error al restablecer la plantilla.');
     }
 }
 
@@ -16506,7 +16709,15 @@ async function submitProjectDocUpload() {
 }
 
 async function deleteExpedienteDoc(docId, type, entityId) {
-    if (!confirm('¿Está seguro de eliminar este documento del expediente? Esta acción no se puede deshacer.')) {
+    const confirmed = await window.ArvicDialog.confirm({
+        title: 'Eliminar Documento del Expediente',
+        message: '¿Estás seguro de eliminar este documento del expediente?\n\nEsta acción no se puede deshacer.',
+        confirmText: 'Sí, eliminar',
+        cancelText: 'Cancelar',
+        variant: 'danger',
+        icon: 'fa-file-circle-xmark'
+    });
+    if (!confirmed) {
         return;
     }
 
@@ -16882,7 +17093,15 @@ async function updateAdminPendingTicketStatus(ticketId, newStatus) {
 }
 
 async function deleteAdminPendingTicket(ticketId, ticketCode) {
-    if (!confirm(`¿Eliminar el ticket "${ticketCode}" del catálogo de pendientes?`)) return;
+    const confirmed = await window.ArvicDialog.confirm({
+        title: 'Eliminar Ticket del Catálogo',
+        message: `¿Deseas eliminar el ticket "${ticketCode}" del catálogo de tickets abiertos?\n\nLas horas ya capturadas en reportes previos permanecerán intactas.`,
+        confirmText: 'Sí, eliminar',
+        cancelText: 'Cancelar',
+        variant: 'danger',
+        icon: 'fa-ticket'
+    });
+    if (!confirmed) return;
     const res = await window.PortalDB.deletePendingTicket(ticketId);
     if (res && res.success) {
         if (window.NotificationUtils) window.NotificationUtils.info('Ticket eliminado');
@@ -17180,7 +17399,15 @@ async function updatePagePendingTicketStatus(ticketId, newStatus) {
 }
 
 async function deletePagePendingTicket(ticketId, ticketCode) {
-    if (!confirm(`¿Eliminar el ticket "${ticketCode}" del catálogo de abiertos?`)) return;
+    const confirmed = await window.ArvicDialog.confirm({
+        title: 'Eliminar Ticket Abierto',
+        message: `¿Deseas eliminar el ticket "${ticketCode}" del catálogo de tickets abiertos?\n\nLas horas ya registradas en reportes existentes no se borrarán.`,
+        confirmText: 'Sí, eliminar',
+        cancelText: 'Cancelar',
+        variant: 'danger',
+        icon: 'fa-ticket'
+    });
+    if (!confirmed) return;
     const res = await window.PortalDB.deletePendingTicket(ticketId);
     if (res && res.success) {
         if (window.NotificationUtils) window.NotificationUtils.info('Ticket eliminado');
@@ -17203,7 +17430,15 @@ window.deletePagePendingTicket = deletePagePendingTicket;
 
 async function resetUserTwoFactorConfirm(userId, userName = '') {
     const label = userName ? `${userName} (${userId})` : userId;
-    if (!confirm(`¿Restablecer el código QR de verificación en 2 pasos (2FA) para ${label}?\n\nEn su próximo inicio de sesión en producción tendrá que escanear un nuevo código QR con su celular.`)) {
+    const confirmed = await window.ArvicDialog.confirm({
+        title: 'Restablecer Verificación en 2 Pasos (2FA)',
+        message: `¿Restablecer el código QR de verificación en 2 pasos para ${label}?\n\nEn su próximo inicio de sesión en producción tendrá que escanear un nuevo código QR con su celular.`,
+        confirmText: 'Sí, restablecer 2FA',
+        cancelText: 'Cancelar',
+        variant: 'warning',
+        icon: 'fa-qrcode'
+    });
+    if (!confirmed) {
         return;
     }
     const res = await window.PortalDB.resetUserTwoFactor(userId);
@@ -17224,10 +17459,14 @@ async function resetMyOwnTwoFactorConfirm() {
     const me = window.AuthSys?.getCurrentUser?.();
     if (!me || !me.userId) return;
 
-    const ok = confirm(
-        `¿Restablecer el código QR de verificación en 2 pasos (2FA) de tu cuenta (${me.userId})?\n\n` +
-        `Al confirmar, se eliminará la vinculación actual y se cerrará esta sesión para que en el próximo acceso se escanee un nuevo código QR.`
-    );
+    const ok = await window.ArvicDialog.confirm({
+        title: 'Restablecer Mi Código QR (2FA)',
+        message: `¿Restablecer la verificación en 2 pasos de tu cuenta (${me.userId})?\n\nAl confirmar, se eliminará la vinculación actual y se cerrará esta sesión para que en el próximo acceso se escanee un nuevo código QR.`,
+        confirmText: 'Restablecer y salir',
+        cancelText: 'Cancelar',
+        variant: 'warning',
+        icon: 'fa-qrcode'
+    });
     if (!ok) return;
 
     const res = await window.PortalDB.resetUserTwoFactor(me.userId);

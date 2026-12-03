@@ -1424,7 +1424,14 @@ class ChatWidget {
     // UTILITIES
     // ========================================
     async deleteMessage(messageId) {
-        if (!confirm('¿Estás seguro de eliminar este mensaje?')) return;
+        const ok = await window.ArvicDialog.confirm({
+            title: 'Eliminar Mensaje',
+            message: '¿Estás seguro de eliminar este mensaje de la conversación?',
+            confirmText: 'Eliminar',
+            variant: 'danger',
+            icon: 'fa-trash-can'
+        });
+        if (!ok) return;
         
         // Remove locally immediately for better UX
         const el = document.getElementById(`msg-${messageId}`);

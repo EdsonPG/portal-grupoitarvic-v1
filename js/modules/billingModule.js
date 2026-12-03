@@ -315,7 +315,16 @@ class BillingModule {
     }
 
     async promptQuickFixRate(tarifarioId, consultorName, workName) {
-        const consStr = prompt(`Tarifa Consultor ($/hr) para ${consultorName} — ${workName}:`, '');
+        const consStr = await window.ArvicDialog.prompt({
+            title: 'Capturar Tarifa Consultor',
+            message: `Tarifa Consultor ($/hr) para ${consultorName} — ${workName}:`,
+            placeholder: 'Ej. 450.00',
+            inputType: 'number',
+            confirmText: 'Siguiente',
+            variant: 'primary',
+            icon: 'fa-dollar-sign',
+            required: true
+        });
         if (consStr === null) return;
         const costoConsultor = parseFloat(consStr);
         if (!Number.isFinite(costoConsultor) || costoConsultor <= 0) {
@@ -323,7 +332,16 @@ class BillingModule {
             return;
         }
 
-        const cliStr = prompt(`Tarifa Cliente ($/hr) para ${consultorName} — ${workName}:`, '');
+        const cliStr = await window.ArvicDialog.prompt({
+            title: 'Capturar Tarifa Cliente',
+            message: `Tarifa Cliente ($/hr) para ${consultorName} — ${workName}:`,
+            placeholder: 'Ej. 750.00',
+            inputType: 'number',
+            confirmText: 'Guardar Tarifas',
+            variant: 'success',
+            icon: 'fa-dollar-sign',
+            required: true
+        });
         if (cliStr === null) return;
         const costoCliente = parseFloat(cliStr);
         if (!Number.isFinite(costoCliente) || costoCliente <= 0) {

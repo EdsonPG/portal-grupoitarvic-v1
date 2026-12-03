@@ -78,7 +78,14 @@ window.initializeUserModule = function(database, notifier) {
         
         // Método para eliminar usuario (llamará a service)
         deleteUser: async (userId) => {
-            if (!confirm('¿Está seguro de eliminar este usuario? Esta acción eliminará también todas sus asignaciones.')) {
+            const ok = await window.ArvicDialog.confirm({
+                title: 'Eliminar Usuario',
+                message: '¿Estás seguro de eliminar este usuario?\nEsta acción eliminará también todas sus asignaciones.',
+                confirmText: 'Eliminar Usuario',
+                variant: 'danger',
+                icon: 'fa-user-xmark'
+            });
+            if (!ok) {
                 return;
             }
 

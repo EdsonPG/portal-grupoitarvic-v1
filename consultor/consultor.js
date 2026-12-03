@@ -2130,8 +2130,14 @@ async function openEditRejectedReportModal(reportId) {
 // Línea ~1345-1370
 
 async function quickResubmitReport(reportId) {  // ✅ Agregar async
-    // Confirmación más clara
-    if (!confirm('¿Estás seguro de que quieres reenviar este ticket al administrador para nueva revisión?\n\nEl reporte cambiará de estado "Rechazado" a "Pendiente".')) {
+    const ok = await window.ArvicDialog.confirm({
+        title: 'Reenviar Reporte a Revisión',
+        message: '¿Estás seguro de que quieres reenviar este ticket al administrador para nueva revisión?\n\nEl reporte cambiará de estado "Rechazado" a "Pendiente".',
+        confirmText: 'Reenviar',
+        variant: 'primary',
+        icon: 'fa-rotate'
+    });
+    if (!ok) {
         return;
     }
 
@@ -2821,7 +2827,16 @@ async function requestConsultorWeekPermission(weekStartStr, requestType) {
     const label = requestType === 'weekend'
         ? 'trabajar y capturar horas en fin de semana (Sáb/Dom)'
         : 'habilitar envío extemporáneo fuera de plazo';
-    const reason = prompt(`Indica el motivo para solicitar permiso de ${label} en la semana ${weekStartStr}:`);
+    const reason = await window.ArvicDialog.prompt({
+        title: requestType === 'weekend' ? 'Solicitar Permiso de Fin de Semana' : 'Solicitar Envío Extemporáneo',
+        message: `Indica el motivo para solicitar permiso de ${label} en la semana ${weekStartStr}:`,
+        placeholder: 'Describe brevemente el motivo...',
+        confirmText: 'Enviar Solicitud',
+        variant: 'primary',
+        icon: requestType === 'weekend' ? 'fa-calendar-plus' : 'fa-key',
+        multiline: true,
+        required: true
+    });
     if (reason === null) return;
     if (!reason.trim()) {
         if (window.NotificationUtils) window.NotificationUtils.warning('Debes escribir un motivo para la solicitud.');
@@ -4681,8 +4696,15 @@ function loadTimesheetDraft(weekStartStr, existingTs) {
 /**
  * Clear the current week's draft
  */
-function clearWeekDraft() {
-    if (!confirm('¿Limpiar todas las horas de esta semana?')) return;
+async function clearWeekDraft() {
+    const ok = await window.ArvicDialog.confirm({
+        title: 'Limpiar Borrador Semanal',
+        message: '¿Estás seguro de limpiar todas las horas en borrador de esta semana? Esta acción eliminará las horas no enviadas.',
+        confirmText: 'Limpiar Borrador',
+        variant: 'danger',
+        icon: 'fa-broom'
+    });
+    if (!ok) return;
 
     timesheetDraft = {};
     const key = `ts_draft_${currentUser.userId}_${toISODate(currentWeekStart)}`;
@@ -4775,7 +4797,14 @@ window.addEmptyRow = addEmptyRow;
  * Delete a row from the timesheet draft
  */
 async function deleteRow(rowId) {
-    if (!confirm('¿Seguro que deseas eliminar esta fila? Se borrarán las horas registradas en ella.')) {
+    const ok = await window.ArvicDialog.confirm({
+        title: 'Eliminar Fila',
+        message: '¿Seguro que deseas eliminar esta fila?\nSe borrarán las horas registradas en ella.',
+        confirmText: 'Eliminar Fila',
+        variant: 'danger',
+        icon: 'fa-trash-can'
+    });
+    if (!ok) {
         return;
     }
 
@@ -5044,8 +5073,15 @@ async function submitWeeklyTimesheet(entries, totalHours, options = {}) {
     // Nota: La bolsa de horas (maxHours) es confidencial para el consultor.
     // El backend evalúa silenciosamente si existen horas extras y alerta solo al Administrador.
 
-    if (!skipConfirm && !confirm(`¿Enviar ${isAdditionalMode ? 'horas adicionales' : 'timesheet'} de la semana ${formatShortDate(currentWeekStart)} — ${formatShortDate(getSunday(currentWeekStart))}?\n\nTotal: ${totalHours.toFixed(1)} horas en ${entries.length} asignación(es)`)) {
-        return;
+    if (!skipConfirm) {
+        const ok = await window.ArvicDialog.confirm({
+            title: isAdditionalMode ? 'Enviar Horas Adicionales' : 'Enviar Timesheet Semanal',
+            message: `¿Enviar ${isAdditionalMode ? 'horas adicionales' : 'timesheet'} de la semana ${formatShortDate(currentWeekStart)} — ${formatShortDate(getSunday(currentWeekStart))}?\n\nTotal: ${totalHours.toFixed(1)} horas en ${entries.length} asignación(es).`,
+            confirmText: 'Enviar Ahora',
+            variant: 'success',
+            icon: 'fa-paper-plane'
+        });
+        if (!ok) return;
     }
 
     // Bloquear doble clic y refresh en segundo plano durante el envío
@@ -5748,7 +5784,16 @@ async function requestTimesheetCorrection(timesheetId) {
     const ts = timesheets[timesheetId];
     const weekLabel = ts ? `${ts.weekStart} — ${ts.weekEnd}` : timesheetId;
 
-    const reason = prompt(`Indica el motivo por el cual necesitas permiso para corregir el timesheet (${weekLabel}):`);
+    const reason = await window.ArvicDialog.prompt({
+        title: 'Solicitar Corrección de Timesheet',
+        message: `Indica el motivo por el cual necesitas permiso para corregir el timesheet (${weekLabel}):`,
+        placeholder: 'Describe qué necesitas ajustar...',
+        confirmText: 'Enviar Solicitud',
+        variant: 'warning',
+        icon: 'fa-key',
+        multiline: true,
+        required: true
+    });
     if (reason === null) return;
     const cleanReason = reason.trim();
     if (!cleanReason) {

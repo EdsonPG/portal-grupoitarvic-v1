@@ -904,8 +904,16 @@ function navigateFromDropdown(sectionKey) {
     switchClientSection(sectionKey);
 }
 
-function logoutClient() {
-    if (confirm('¿Desea cerrar la sesión del portal de cliente?')) {
+async function logoutClient() {
+    const ok = await window.ArvicDialog.confirm({
+        title: 'Cerrar Sesión',
+        message: '¿Deseas cerrar tu sesión en el portal de cliente?',
+        confirmText: 'Cerrar Sesión',
+        cancelText: 'Permanecer',
+        variant: 'warning',
+        icon: 'fa-arrow-right-from-bracket'
+    });
+    if (ok) {
         window.AuthSys.logout();
     }
 }

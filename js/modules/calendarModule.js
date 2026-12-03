@@ -493,7 +493,14 @@
         }
     };
     window._calDeleteEvent = async (eventId) => {
-        if (!confirm('¿Eliminar este evento?')) return;
+        const ok = await window.ArvicDialog.confirm({
+            title: 'Eliminar Evento',
+            message: '¿Estás seguro de eliminar este evento del calendario?',
+            confirmText: 'Eliminar Evento',
+            variant: 'danger',
+            icon: 'fa-calendar-xmark'
+        });
+        if (!ok) return;
         const result = await window.PortalDB.deleteCalendarEvent(eventId);
         if (result.success) {
             window.NotificationUtils?.success('Evento eliminado');

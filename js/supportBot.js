@@ -97,8 +97,15 @@ class SupportChatBot {
 
         // Nueva conversación al presionar (+)
         if (this.newBtn) {
-            this.newBtn.onclick = () => {
-                if (confirm('¿Deseas iniciar una nueva conversación y borrar el historial actual con el bot?')) {
+            this.newBtn.onclick = async () => {
+                const ok = await window.ArvicDialog.confirm({
+                    title: 'Nueva Conversación',
+                    message: '¿Deseas iniciar una nueva conversación y borrar el historial actual con el asistente?',
+                    confirmText: 'Iniciar Nueva',
+                    variant: 'warning',
+                    icon: 'fa-rotate'
+                });
+                if (ok) {
                     this.startNewConversation();
                 }
             };
