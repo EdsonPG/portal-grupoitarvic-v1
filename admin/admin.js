@@ -567,11 +567,8 @@ async function handleNotificationClick(notifId, type, relatedId, element) {
     }
 
     // B) PERMISOS DE TIMESHEET (Fin de semana / Prórroga extemporánea)
-    if (relId.startsWith('perm_') || combinedText.includes('fin de semana') || combinedText.includes('extemporáneo') || combinedText.includes('prórroga')) {
-        if (typeof showSection === 'function') await showSection('timesheets-semanales');
-        if (typeof openAdminTimesheetPermissionsModal === 'function') {
-            await openAdminTimesheetPermissionsModal();
-        }
+    if (actionUrl === 'permisos-timesheet' || relId.startsWith('perm_') || combinedText.includes('fin de semana') || combinedText.includes('extemporáneo') || combinedText.includes('prórroga')) {
+        if (typeof showSection === 'function') await showSection('permisos-timesheet');
         return;
     }
 
@@ -4087,6 +4084,7 @@ const OPERATIONAL_ADMIN_ALLOWED_SECTIONS = [
     'crear-asignacion',
     'asignar-proyectos',
     'timesheets-semanales',
+    'permisos-timesheet',
     'reportes-pendientes',
     'reportes-validados',
     'reportes-aprobados',
@@ -4212,6 +4210,8 @@ async function setPMActiveCompany(companyId, navigateToSection = null) {
     // Refrescar la vista actual con el filtro de empresa
     if (currentSection === 'timesheets-semanales') {
         await renderAdminTimesheets();
+    } else if (currentSection === 'permisos-timesheet') {
+        if (typeof renderPermisosTimesheetSection === 'function') await renderPermisosTimesheetSection();
     } else if (currentSection === 'reportes-pendientes') {
         updateReportsListWithFilter();
     } else if (currentSection === 'reportes-validados') {
@@ -4386,6 +4386,8 @@ function setupEventListeners() {
                 await silentAdminRefresh();
                 if (currentSection === 'timesheets-semanales') {
                     await renderAdminTimesheets();
+                } else if (currentSection === 'permisos-timesheet') {
+                    if (typeof renderPermisosTimesheetSection === 'function') await renderPermisosTimesheetSection();
                 } else if (currentSection === 'panel-general') {
                     renderPanelGeneral();
                 } else if (currentSection === 'reportes-pendientes') {
@@ -4412,12 +4414,17 @@ function setupEventListeners() {
             // Re-renderizar si es necesario
             if (currentSection === 'timesheets-semanales') {
                 await renderAdminTimesheets();
+            } else if (currentSection === 'permisos-timesheet') {
+                if (typeof renderPermisosTimesheetSection === 'function') await renderPermisosTimesheetSection();
             } else if (currentSection === 'panel-general') {
                 renderPanelGeneral();
             } else if (currentSection === 'reportes-pendientes') {
                 if (typeof initializeReportsFilters === 'function') {
                     await initializeReportsFilters();
                 }
+            }
+            if (typeof refreshAdminPermRequestsBadge === 'function') {
+                refreshAdminPermRequestsBadge();
             }
         } else {
             console.log('⏳ Admin interactuando, posponiendo actualización en tiempo real.');
@@ -4709,6 +4716,7 @@ const SECTION_TO_HUB_MAP = {
     
     // Reportes
     'timesheets-semanales': 'reportes',
+    'permisos-timesheet': 'reportes',
     'reportes-pendientes': 'reportes',
     'reportes-validados': 'reportes',
     'reportes-aprobados': 'reportes',
@@ -4860,6 +4868,13 @@ async function loadSectionData(sectionName) {
             case 'timesheets-semanales':
                 console.log('📊 Cargando timesheets semanales...');
                 await renderAdminTimesheets();
+                break;
+
+            case 'permisos-timesheet':
+                console.log('🔑 Cargando pestaña de Permisos y Prórrogas...');
+                if (typeof renderPermisosTimesheetSection === 'function') {
+                    await renderPermisosTimesheetSection();
+                }
                 break;
                 
             case 'generar-reporte':
@@ -14402,17 +14417,22 @@ async function renderAdminTimesheets() {
 
 async function refreshAdminPermRequestsBadge() {
     try {
-        const badge = document.getElementById('adminPermRequestsBadge');
-        if (!badge || !window.PortalDB || typeof window.PortalDB.getTimesheetPermissions !== 'function') return;
-        const permRes = await window.PortalDB.getTimesheetPermissions({ onlyPendingRequests: true });
+        if (!window.PortalDB || typeof window.PortalDB.getTimesheetPermissions !== 'function') return;
+        const companyId = isOperationalAdminUser() ? (selectedPMCompanyId || 'all') : 'all';
+        const permRes = await window.PortalDB.getTimesheetPermissions({ onlyPendingRequests: true, companyId });
         const count = (permRes && permRes.success && Array.isArray(permRes.data)) ? permRes.data.length : 0;
-        if (count > 0) {
+
+        const badge = document.getElementById('adminPermRequestsBadge');
+        if (badge) {
             badge.textContent = count;
-            badge.style.display = 'inline-block';
-        } else {
-            badge.textContent = '0';
-            badge.style.display = 'none';
+            badge.style.display = count > 0 ? 'inline-block' : 'none';
         }
+
+        document.querySelectorAll('.hub-tab-btn[data-tab-id="permisos-timesheet"]').forEach(btn => {
+            btn.innerHTML = count > 0
+                ? `<span>Permisos y Prórrogas</span> <span style="margin-left:6px; background:#d97706; color:#ffffff; border-radius:999px; padding:1px 7px; font-size:0.72rem; font-weight:700;">${count}</span>`
+                : `<span>Permisos y Prórrogas</span>`;
+        });
     } catch (e) {}
 }
 
@@ -15533,7 +15553,7 @@ async function openAdminTimesheetPermissionsModal() {
 }
 window.openAdminTimesheetPermissionsModal = openAdminTimesheetPermissionsModal;
 
-async function rejectTimesheetPermissionRequest(userId, weekStart, requestType) {
+async function rejectTimesheetPermissionRequest(userId, weekStart, requestType, sourceContext = 'permissions') {
     const label = requestType === 'weekend' ? 'fin de semana (Sáb/Dom)' : 'envío extemporáneo';
     const reason = await window.ArvicDialog.prompt({
         title: 'Rechazar Solicitud de Permiso',
@@ -15550,7 +15570,7 @@ async function rejectTimesheetPermissionRequest(userId, weekStart, requestType) 
     const flags = requestType === 'weekend'
         ? { rejectWeekend: true, rejectReason: reason.trim() }
         : { rejectLate: true, rejectReason: reason.trim() };
-    await quickGrantTimesheetPermission(userId, weekStart, flags, 'permissions');
+    await quickGrantTimesheetPermission(userId, weekStart, flags, sourceContext);
 }
 window.rejectTimesheetPermissionRequest = rejectTimesheetPermissionRequest;
 
@@ -15568,7 +15588,9 @@ async function quickGrantTimesheetPermission(userId, weekStart, flags, sourceDra
         loadNotifications();
         updateNotificationBadge();
         refreshAdminPermRequestsBadge();
-        if (sourceDrawer === 'pending') {
+        if (sourceDrawer === 'tab' || currentSection === 'permisos-timesheet') {
+            await renderPermisosTimesheetSection();
+        } else if (sourceDrawer === 'pending') {
             await openAdminPendingConsultorsModal(weekStart);
         } else {
             await openAdminTimesheetPermissionsModal();
@@ -15680,6 +15702,553 @@ async function openAdminPendingConsultorsModal(weekStart = '') {
     }
 }
 window.openAdminPendingConsultorsModal = openAdminPendingConsultorsModal;
+
+// =========================================================================
+// PESTAÑA DEDICADA: PERMISOS Y PRÓRROGAS (ENVÍO EXTEMPORÁNEO Y FIN DE SEMANA)
+// Disponible para Project Manager (solo sus empresas) y Super Admin (todas)
+// =========================================================================
+const _permTabState = {
+    weekStart: '',
+    weekEnd: '',
+    companyId: 'all',
+    pending: [],
+    submitted: [],
+    allPerms: [],
+    selectedIds: new Set(),
+    isApplyingBulk: false
+};
+
+function shiftAdminIsoDateDays(isoDate, deltaDays) {
+    const clean = String(isoDate || '').split('T')[0];
+    const [y, m, d] = clean.split('-').map(Number);
+    if (!y || !m || !d) return getAdminCurrentWeekMondayISO();
+    const utc = new Date(Date.UTC(y, m - 1, d));
+    utc.setUTCDate(utc.getUTCDate() + Number(deltaDays || 0));
+    return `${utc.getUTCFullYear()}-${String(utc.getUTCMonth() + 1).padStart(2, '0')}-${String(utc.getUTCDate()).padStart(2, '0')}`;
+}
+
+function getPermTabEffectiveCompanyId() {
+    if (isOperationalAdminUser()) {
+        return (selectedPMCompanyId && selectedPMCompanyId !== 'all') ? selectedPMCompanyId : 'all';
+    }
+    return (_permTabState.companyId && _permTabState.companyId !== 'all') ? _permTabState.companyId : 'all';
+}
+
+function populatePermTabCompanySelector() {
+    const wrap = document.getElementById('permTabCompanyFilterWrap');
+    const select = document.getElementById('permTabCompanySelect');
+    if (!wrap || !select) return;
+
+    if (isOperationalAdminUser()) {
+        wrap.style.display = 'none';
+        return;
+    }
+
+    const companies = Object.values(currentData.companies || {})
+        .filter(c => c && c.isActive !== false)
+        .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'es'));
+
+    const currentVal = _permTabState.companyId || 'all';
+    select.innerHTML = `<option value="all">Todas las empresas</option>` + companies.map(c => {
+        const cid = c.companyId || c.id || '';
+        const selected = cid === currentVal ? ' selected' : '';
+        return `<option value="${escapeAdminHtml(cid)}"${selected}>${escapeAdminHtml(c.name || cid)}</option>`;
+    }).join('');
+    wrap.style.display = 'flex';
+}
+
+function updatePermTabWeekButtonsHighlight() {
+    const currentMon = getAdminCurrentWeekMondayISO();
+    const lastMon = shiftAdminIsoDateDays(currentMon, -7);
+    const btnLast = document.getElementById('btnPermWeekLast');
+    const btnCurrent = document.getElementById('btnPermWeekCurrent');
+
+    if (btnLast) {
+        const isLast = _permTabState.weekStart === lastMon;
+        btnLast.classList.toggle('btn-primary', isLast);
+        btnLast.classList.toggle('btn-secondary', !isLast);
+    }
+    if (btnCurrent) {
+        const isCurr = _permTabState.weekStart === currentMon;
+        btnCurrent.classList.toggle('btn-primary', isCurr);
+        btnCurrent.classList.toggle('btn-secondary', !isCurr);
+    }
+}
+
+async function renderPermisosTimesheetSection(overrideWeekStart = '') {
+    if (overrideWeekStart) {
+        _permTabState.weekStart = normalizeDateToMondayISO(overrideWeekStart);
+    } else if (!_permTabState.weekStart) {
+        _permTabState.weekStart = getAdminCurrentWeekMondayISO();
+    }
+
+    populatePermTabCompanySelector();
+    const companyId = getPermTabEffectiveCompanyId();
+
+    const weekInput = document.getElementById('permTabWeekInput');
+    if (weekInput) weekInput.value = _permTabState.weekStart;
+    updatePermTabWeekButtonsHighlight();
+
+    const pendingReqEl = document.getElementById('permTabPendingRequestsContainer');
+    const tbody = document.getElementById('permTabConsultorsTableBody');
+    const activeGrantsEl = document.getElementById('permTabActiveGrantsContainer');
+    const summaryBadge = document.getElementById('permTabWeekSummaryBadge');
+
+    if (tbody) {
+        tbody.innerHTML = `<tr><td colspan="5" class="empty-cell"><i class="fa-solid fa-spinner fa-spin"></i> Consultando consultores de la semana ${_permTabState.weekStart}...</td></tr>`;
+    }
+
+    try {
+        const [permRes, weekRes] = await Promise.all([
+            window.PortalDB.getTimesheetPermissions({ companyId }),
+            window.PortalDB.getPendingConsultorsForWeek(_permTabState.weekStart, companyId)
+        ]);
+
+        const allPerms = (permRes && permRes.success && Array.isArray(permRes.data)) ? permRes.data : [];
+        _permTabState.allPerms = allPerms;
+
+        if (weekRes && weekRes.success) {
+            _permTabState.weekStart = weekRes.weekStart || _permTabState.weekStart;
+            _permTabState.weekEnd = weekRes.weekEnd || shiftAdminIsoDateDays(_permTabState.weekStart, 6);
+            _permTabState.pending = Array.isArray(weekRes.pending) ? weekRes.pending : [];
+            _permTabState.submitted = Array.isArray(weekRes.submitted) ? weekRes.submitted : [];
+
+            if (weekInput) weekInput.value = _permTabState.weekStart;
+            if (summaryBadge) {
+                summaryBadge.innerHTML = `Semana <strong>${escapeAdminHtml(_permTabState.weekStart)}</strong> al <strong>${escapeAdminHtml(_permTabState.weekEnd)}</strong> &bull; Pendientes: <strong style="color:#b45309;">${_permTabState.pending.length}</strong> &bull; Enviados: <strong style="color:#15803d;">${_permTabState.submitted.length}</strong> / ${weekRes.totalConsultors || (_permTabState.pending.length + _permTabState.submitted.length)}`;
+            }
+        } else {
+            _permTabState.pending = [];
+            _permTabState.submitted = [];
+            if (summaryBadge) {
+                summaryBadge.textContent = weekRes?.message || 'No se pudo consultar la semana';
+            }
+        }
+
+        // Limpiar seleccionados que ya no existan en la lista actual o estén bloqueados
+        const validIdsSet = new Set([
+            ..._permTabState.pending.filter(c => !c.isPeriodLocked).map(c => c.userId),
+            ..._permTabState.submitted.filter(c => !c.isPeriodLocked).map(c => c.userId)
+        ]);
+        Array.from(_permTabState.selectedIds).forEach(id => {
+            if (!validIdsSet.has(id)) _permTabState.selectedIds.delete(id);
+        });
+
+        // Mapa de nombres de usuario para mostrar en Bloques 1 y 3
+        const userNameById = {};
+        Object.values(currentData.users || {}).forEach(u => {
+            if (u && u.userId) userNameById[u.userId] = u.name || u.userId;
+        });
+        [..._permTabState.pending, ..._permTabState.submitted].forEach(c => {
+            if (c && c.userId && c.name) userNameById[c.userId] = c.name;
+        });
+
+        renderPermTabPendingRequests(allPerms, userNameById, pendingReqEl);
+        renderPermTabConsultorsTable();
+        renderPermTabActiveGrants(allPerms, userNameById, activeGrantsEl);
+        refreshAdminPermRequestsBadge();
+    } catch (error) {
+        console.error('❌ Error renderizando sección de Permisos y Prórrogas:', error);
+        if (tbody) {
+            tbody.innerHTML = `<tr><td colspan="5" class="empty-cell" style="color:#b91c1c;"><i class="fa-solid fa-triangle-exclamation"></i> Error al cargar permisos. Intenta actualizar.</td></tr>`;
+        }
+    }
+}
+window.renderPermisosTimesheetSection = renderPermisosTimesheetSection;
+
+function renderPermTabPendingRequests(allPerms, userNameById, container) {
+    const badge = document.getElementById('permTabPendingCountBadge');
+    const pendingRequests = allPerms.filter(p => p.weekendRequested || p.lateRequested);
+
+    if (badge) {
+        badge.textContent = pendingRequests.length;
+        badge.style.display = pendingRequests.length > 0 ? 'inline-block' : 'none';
+    }
+
+    if (!container) return;
+
+    if (pendingRequests.length === 0) {
+        container.innerHTML = `
+            <div style="display:flex; align-items:center; gap:10px; padding:12px 14px; background:#f8fafc; border:1px dashed #cbd5e1; border-radius:8px; color:#64748b; font-size:0.84rem;">
+                <i class="fa-solid fa-circle-check" style="color:#16a34a; font-size:1.1rem;"></i>
+                <span>No hay solicitudes pendientes de consultores por atender.</span>
+            </div>
+        `;
+        return;
+    }
+
+    container.innerHTML = pendingRequests.map((p, idx) => {
+        const displayName = userNameById[p.userId] || p.userId;
+        const weekEnd = shiftAdminIsoDateDays(p.weekStart, 6);
+        const durSelectId = `permReqHours_${idx}`;
+        return `
+            <div style="background:#fffbeb; border:1px solid #fde68a; border-radius:10px; padding:14px 16px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px;">
+                <div style="flex:1; min-width:240px;">
+                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
+                        <strong style="color:#0f172a; font-size:0.92rem;">${escapeAdminHtml(displayName)}</strong>
+                        <span style="font-size:0.74rem; font-family:monospace; color:#64748b;">${escapeAdminHtml(p.userId)}</span>
+                        <span style="background:#ffffff; border:1px solid #fcd34d; color:#92400e; font-size:0.74rem; font-weight:600; padding:2px 8px; border-radius:999px;">
+                            <i class="fa-solid fa-calendar-week"></i> Semana ${escapeAdminHtml(p.weekStart)} al ${escapeAdminHtml(weekEnd)}
+                        </span>
+                    </div>
+                    ${p.lateRequested ? `
+                        <div style="font-size:0.83rem; color:#991b1b; margin-bottom:4px;">
+                            <i class="fa-solid fa-clock-rotate-left"></i> <strong>Envío extemporáneo:</strong> ${escapeAdminHtml(p.lateRequestReason || 'Sin motivo especificado')}
+                        </div>
+                    ` : ''}
+                    ${p.weekendRequested ? `
+                        <div style="font-size:0.83rem; color:#92400e;">
+                            <i class="fa-solid fa-calendar-plus"></i> <strong>Fin de semana (Sáb/Dom):</strong> ${escapeAdminHtml(p.weekendRequestReason || 'Sin motivo especificado')}
+                        </div>
+                    ` : ''}
+                </div>
+                <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+                    ${p.lateRequested ? `
+                        <select id="${durSelectId}" style="padding:5px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:0.78rem; background:#ffffff;" title="Duración de la prórroga">
+                            <option value="12">12h</option>
+                            <option value="24" selected>24h</option>
+                            <option value="48">48h</option>
+                            <option value="72">72h</option>
+                            <option value="120">5 días</option>
+                            <option value="168">7 días</option>
+                        </select>
+                        <button type="button" class="btn btn-sm btn-primary" onclick="approvePendingLateRequestFromTab('${escapeAdminHtml(p.userId)}', '${escapeAdminHtml(p.weekStart)}', '${durSelectId}')">
+                            <i class="fa-solid fa-check"></i> Autorizar Prórroga
+                        </button>
+                        <button type="button" class="btn btn-sm btn-danger" onclick="rejectTimesheetPermissionRequest('${escapeAdminHtml(p.userId)}', '${escapeAdminHtml(p.weekStart)}', 'late', 'tab')">
+                            <i class="fa-solid fa-times"></i> Rechazar
+                        </button>
+                    ` : ''}
+                    ${p.weekendRequested ? `
+                        <button type="button" class="btn btn-sm btn-success" onclick="quickGrantTimesheetPermission('${escapeAdminHtml(p.userId)}', '${escapeAdminHtml(p.weekStart)}', { allowWeekend: true }, 'tab')">
+                            <i class="fa-solid fa-check"></i> Autorizar Fin de Semana
+                        </button>
+                        <button type="button" class="btn btn-sm btn-danger" onclick="rejectTimesheetPermissionRequest('${escapeAdminHtml(p.userId)}', '${escapeAdminHtml(p.weekStart)}', 'weekend', 'tab')">
+                            <i class="fa-solid fa-times"></i> Rechazar Fin de Semana
+                        </button>
+                    ` : ''}
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+async function approvePendingLateRequestFromTab(userId, weekStart, selectId) {
+    const hours = Number(document.getElementById(selectId)?.value) || 24;
+    await quickGrantTimesheetPermission(userId, weekStart, { allowLateSubmission: true, lateHoursDuration: hours }, 'tab');
+}
+window.approvePendingLateRequestFromTab = approvePendingLateRequestFromTab;
+
+function getPermTabVisibleConsultors() {
+    const filterVal = document.getElementById('permTabStateFilter')?.value || 'pending';
+    const pendingList = _permTabState.pending.map(c => ({ ...c, _group: 'pending' }));
+    const submittedList = _permTabState.submitted.map(c => ({ ...c, _group: 'submitted' }));
+
+    if (filterVal === 'pending') return pendingList;
+    if (filterVal === 'submitted') return submittedList;
+    return [...pendingList, ...submittedList];
+}
+
+function renderPermTabConsultorsTable() {
+    const tbody = document.getElementById('permTabConsultorsTableBody');
+    if (!tbody) return;
+
+    const list = getPermTabVisibleConsultors();
+    const nowMs = Date.now();
+    const defaultBulkHours = Number(document.getElementById('permBulkLateHours')?.value) || 24;
+
+    if (list.length === 0) {
+        const filterVal = document.getElementById('permTabStateFilter')?.value || 'pending';
+        const emptyText = filterVal === 'pending'
+            ? 'Todos los consultores de este alcance ya enviaron su timesheet en esta semana.'
+            : 'No hay consultores para mostrar con los filtros actuales.';
+        tbody.innerHTML = `<tr><td colspan="5" class="empty-cell"><i class="fa-solid fa-circle-check" style="color:#16a34a;"></i> ${emptyText}</td></tr>`;
+        updatePermTabSelectionSummary();
+        return;
+    }
+
+    tbody.innerHTML = list.map(c => {
+        const p = c.permission || null;
+        const hasWeekend = Boolean(p && p.allowWeekend);
+        const hasActiveLate = Boolean(p && p.allowLateSubmission && (!p.lateExpiresAt || new Date(p.lateExpiresAt).getTime() > nowMs));
+        const isLocked = Boolean(c.isPeriodLocked);
+        const isChecked = !isLocked && _permTabState.selectedIds.has(c.userId);
+
+        const stateStyle = isLocked
+            ? 'background:#e2e8f0; color:#475569;'
+            : (c._group === 'submitted'
+                ? 'background:#dcfce7; color:#15803d;'
+                : 'background:#fef3c7; color:#b45309;');
+
+        const permBadges = [];
+        if (hasActiveLate) {
+            const expTxt = p.lateExpiresAt
+                ? new Date(p.lateExpiresAt).toLocaleString('es-MX', { timeZone: 'America/Mexico_City', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+                : '';
+            permBadges.push(`<span style="background:#dbeafe; color:#1d4ed8; font-size:0.72rem; font-weight:700; padding:2px 8px; border-radius:999px;"><i class="fa-solid fa-clock-rotate-left"></i> Prórroga ${expTxt ? 'hasta ' + expTxt + ' MX' : 'activa'}</span>`);
+        } else if (p && p.lateRequested) {
+            permBadges.push('<span style="background:#fee2e2; color:#b91c1c; font-size:0.72rem; font-weight:700; padding:2px 8px; border-radius:999px;"><i class="fa-solid fa-bell"></i> Solicitó Prórroga</span>');
+        }
+        if (hasWeekend) {
+            permBadges.push('<span style="background:#dcfce7; color:#15803d; font-size:0.72rem; font-weight:700; padding:2px 8px; border-radius:999px;"><i class="fa-solid fa-calendar-check"></i> Fin de semana activo</span>');
+        } else if (p && p.weekendRequested) {
+            permBadges.push('<span style="background:#fef3c7; color:#b45309; font-size:0.72rem; font-weight:700; padding:2px 8px; border-radius:999px;"><i class="fa-solid fa-bell"></i> Solicitó Fin de Semana</span>');
+        }
+        if (isLocked) {
+            permBadges.push('<span style="background:#e2e8f0; color:#475569; font-size:0.72rem; font-weight:700; padding:2px 8px; border-radius:999px;"><i class="fa-solid fa-lock"></i> Periodo cerrado</span>');
+        }
+        if (permBadges.length === 0) {
+            permBadges.push('<span style="color:#94a3b8; font-size:0.78rem;">Sin permisos activos</span>');
+        }
+
+        const quickActions = isLocked
+            ? '<span style="color:#94a3b8; font-size:0.78rem;">Bloqueado por cierre</span>'
+            : `
+                <div style="display:inline-flex; gap:6px; flex-wrap:wrap; justify-content:flex-end;">
+                    <button type="button" class="btn btn-sm btn-primary" style="font-size:0.74rem; padding:4px 9px;" onclick="quickGrantTimesheetPermission('${escapeAdminHtml(c.userId)}', '${escapeAdminHtml(_permTabState.weekStart)}', { allowLateSubmission: true, lateHoursDuration: Number(document.getElementById('permBulkLateHours')?.value) || ${defaultBulkHours} }, 'tab')" title="${hasActiveLate ? 'Renovar prórroga extemporánea' : 'Habilitar envío extemporáneo'}">
+                        <i class="fa-solid fa-clock-rotate-left"></i> ${hasActiveLate ? 'Renovar' : '+Extemporáneo'}
+                    </button>
+                    ${!hasWeekend ? `
+                        <button type="button" class="btn btn-sm btn-secondary" style="font-size:0.74rem; padding:4px 9px;" onclick="quickGrantTimesheetPermission('${escapeAdminHtml(c.userId)}', '${escapeAdminHtml(_permTabState.weekStart)}', { allowWeekend: true }, 'tab')" title="Habilitar captura de Sábado y Domingo">
+                            <i class="fa-solid fa-calendar-plus"></i> +Fin de Sem.
+                        </button>
+                    ` : `
+                        <button type="button" class="btn btn-sm btn-secondary" style="font-size:0.74rem; padding:4px 9px;" onclick="quickGrantTimesheetPermission('${escapeAdminHtml(c.userId)}', '${escapeAdminHtml(_permTabState.weekStart)}', { allowWeekend: false }, 'tab')" title="Cerrar captura de Fin de Semana">
+                            Cerrar FDS
+                        </button>
+                    `}
+                </div>
+            `;
+
+        return `
+            <tr>
+                <td style="text-align:center;">
+                    <input type="checkbox" class="perm-tab-row-chk" value="${escapeAdminHtml(c.userId)}" ${isChecked ? 'checked' : ''} ${isLocked ? 'disabled title="Periodo facturado/cerrado"' : ''} onchange="togglePermTabRowSelection('${escapeAdminHtml(c.userId)}', this.checked)">
+                </td>
+                <td>
+                    <strong style="color:#0f172a;">${escapeAdminHtml(c.name || c.userId)}</strong>
+                    <div style="font-size:0.74rem; color:#64748b;">${escapeAdminHtml(c.email || '')} &bull; <span style="font-family:monospace;">${escapeAdminHtml(c.userId)}</span></div>
+                </td>
+                <td>
+                    <span style="${stateStyle} font-size:0.75rem; font-weight:700; padding:3px 9px; border-radius:999px; display:inline-block;">${escapeAdminHtml(c.state || 'Sin captura')}</span>
+                </td>
+                <td>
+                    <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">${permBadges.join('')}</div>
+                </td>
+                <td style="text-align:right; white-space:nowrap;">${quickActions}</td>
+            </tr>
+        `;
+    }).join('');
+
+    updatePermTabSelectionSummary();
+}
+window.renderPermTabConsultorsTable = renderPermTabConsultorsTable;
+
+function renderPermTabActiveGrants(allPerms, userNameById, container) {
+    const badge = document.getElementById('permTabActiveCountBadge');
+    const nowMs = Date.now();
+    const activeGrants = allPerms.filter(p => {
+        const hasWeekend = Boolean(p.allowWeekend);
+        const hasActiveLate = Boolean(p.allowLateSubmission && (!p.lateExpiresAt || new Date(p.lateExpiresAt).getTime() > nowMs));
+        return hasWeekend || hasActiveLate;
+    });
+
+    if (badge) badge.textContent = activeGrants.length;
+    if (!container) return;
+
+    if (activeGrants.length === 0) {
+        container.innerHTML = `<p style="font-size:0.84rem; color:#94a3b8; font-style:italic; margin:0;">No hay permisos especiales vigentes en este momento.</p>`;
+        return;
+    }
+
+    container.innerHTML = activeGrants.map(p => {
+        const displayName = userNameById[p.userId] || p.userId;
+        const weekEnd = shiftAdminIsoDateDays(p.weekStart, 6);
+        const hasActiveLate = Boolean(p.allowLateSubmission && (!p.lateExpiresAt || new Date(p.lateExpiresAt).getTime() > nowMs));
+        const expStr = (hasActiveLate && p.lateExpiresAt)
+            ? new Date(p.lateExpiresAt).toLocaleString('es-MX', { timeZone: 'America/Mexico_City', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+            : '';
+        return `
+            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:10px 14px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+                <div>
+                    <strong style="font-size:0.88rem; color:#0f172a;">${escapeAdminHtml(displayName)}</strong>
+                    <span style="font-size:0.78rem; color:#64748b; margin-left:6px;">Semana ${escapeAdminHtml(p.weekStart)} al ${escapeAdminHtml(weekEnd)}</span>
+                    <div style="margin-top:5px; display:flex; gap:6px; flex-wrap:wrap;">
+                        ${hasActiveLate ? `<span style="background:#dbeafe; color:#1d4ed8; font-size:0.72rem; font-weight:700; padding:2px 8px; border-radius:999px;"><i class="fa-solid fa-clock-rotate-left"></i> Prórroga ${expStr ? 'hasta ' + expStr + ' (MX)' : 'activa'}</span>` : ''}
+                        ${p.allowWeekend ? '<span style="background:#dcfce7; color:#15803d; font-size:0.72rem; font-weight:700; padding:2px 8px; border-radius:999px;"><i class="fa-solid fa-calendar-check"></i> Fin de semana activo</span>' : ''}
+                    </div>
+                </div>
+                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                    ${hasActiveLate ? `
+                        <button type="button" class="btn btn-sm btn-secondary" style="font-size:0.75rem;" onclick="quickGrantTimesheetPermission('${escapeAdminHtml(p.userId)}', '${escapeAdminHtml(p.weekStart)}', { allowLateSubmission: true, lateHoursDuration: 24 }, 'tab')">+24h</button>
+                        <button type="button" class="btn btn-sm btn-secondary" style="font-size:0.75rem; color:#b91c1c;" onclick="quickGrantTimesheetPermission('${escapeAdminHtml(p.userId)}', '${escapeAdminHtml(p.weekStart)}', { allowLateSubmission: false }, 'tab')">Revocar Prórroga</button>
+                    ` : ''}
+                    ${p.allowWeekend ? `
+                        <button type="button" class="btn btn-sm btn-secondary" style="font-size:0.75rem; color:#b91c1c;" onclick="quickGrantTimesheetPermission('${escapeAdminHtml(p.userId)}', '${escapeAdminHtml(p.weekStart)}', { allowWeekend: false }, 'tab')">Cerrar Fin de Semana</button>
+                    ` : ''}
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+function setPermTabWeekOffset(daysOffset) {
+    const baseMon = getAdminCurrentWeekMondayISO();
+    const targetMon = shiftAdminIsoDateDays(baseMon, daysOffset);
+    _permTabState.selectedIds.clear();
+    renderPermisosTimesheetSection(targetMon);
+}
+window.setPermTabWeekOffset = setPermTabWeekOffset;
+
+function onPermTabWeekInputChange(rawDate) {
+    if (!rawDate) return;
+    _permTabState.selectedIds.clear();
+    renderPermisosTimesheetSection(normalizeDateToMondayISO(rawDate));
+}
+window.onPermTabWeekInputChange = onPermTabWeekInputChange;
+
+function onPermTabCompanyChange(companyId) {
+    _permTabState.companyId = companyId || 'all';
+    _permTabState.selectedIds.clear();
+    renderPermisosTimesheetSection(_permTabState.weekStart);
+}
+window.onPermTabCompanyChange = onPermTabCompanyChange;
+
+function togglePermBulkLateHours(enabled) {
+    const sel = document.getElementById('permBulkLateHours');
+    if (sel) sel.disabled = !enabled;
+}
+window.togglePermBulkLateHours = togglePermBulkLateHours;
+
+function togglePermTabRowSelection(userId, checked) {
+    if (checked) {
+        _permTabState.selectedIds.add(userId);
+    } else {
+        _permTabState.selectedIds.delete(userId);
+    }
+    updatePermTabSelectionSummary();
+}
+window.togglePermTabRowSelection = togglePermTabRowSelection;
+
+function togglePermTabSelectAllVisible(checked) {
+    const visible = getPermTabVisibleConsultors().filter(c => !c.isPeriodLocked);
+    visible.forEach(c => {
+        if (checked) _permTabState.selectedIds.add(c.userId);
+        else _permTabState.selectedIds.delete(c.userId);
+    });
+    renderPermTabConsultorsTable();
+}
+window.togglePermTabSelectAllVisible = togglePermTabSelectAllVisible;
+
+function selectPermTabConsultors(mode) {
+    if (mode === 'none') {
+        _permTabState.selectedIds.clear();
+    } else if (mode === 'pending') {
+        _permTabState.selectedIds.clear();
+        _permTabState.pending.filter(c => !c.isPeriodLocked).forEach(c => _permTabState.selectedIds.add(c.userId));
+    } else if (mode === 'all') {
+        _permTabState.selectedIds.clear();
+        [..._permTabState.pending, ..._permTabState.submitted]
+            .filter(c => !c.isPeriodLocked)
+            .forEach(c => _permTabState.selectedIds.add(c.userId));
+    }
+    renderPermTabConsultorsTable();
+}
+window.selectPermTabConsultors = selectPermTabConsultors;
+
+function updatePermTabSelectionSummary() {
+    const count = _permTabState.selectedIds.size;
+    const label = document.getElementById('permTabSelectedCountLabel');
+    const applyBtn = document.getElementById('btnApplyBulkTimesheetPerms');
+    const headerChk = document.getElementById('permTabSelectAllChk');
+
+    if (label) {
+        label.textContent = `${count} seleccionado${count === 1 ? '' : 's'}`;
+    }
+    if (applyBtn) {
+        applyBtn.innerHTML = count > 0
+            ? `<i class="fa-solid fa-unlock-keyhole"></i> Aplicar Permisos (${count})`
+            : `<i class="fa-solid fa-unlock-keyhole"></i> Aplicar Permisos`;
+    }
+    if (headerChk) {
+        const visibleUnlocked = getPermTabVisibleConsultors().filter(c => !c.isPeriodLocked);
+        headerChk.checked = visibleUnlocked.length > 0 && visibleUnlocked.every(c => _permTabState.selectedIds.has(c.userId));
+    }
+}
+
+async function applyBulkTimesheetPermissions() {
+    if (_permTabState.isApplyingBulk) return;
+
+    const userIds = Array.from(_permTabState.selectedIds);
+    const allowLateSubmission = Boolean(document.getElementById('permBulkLateChk')?.checked);
+    const lateHoursDuration = Number(document.getElementById('permBulkLateHours')?.value) || 24;
+    const allowWeekend = Boolean(document.getElementById('permBulkWeekendChk')?.checked);
+
+    if (userIds.length === 0) {
+        window.NotificationUtils.warning('Selecciona al menos un consultor en la tabla antes de aplicar permisos.');
+        return;
+    }
+    if (!allowLateSubmission && !allowWeekend) {
+        window.NotificationUtils.warning('Marca al menos una opción: Envío Extemporáneo y/o Fin de Semana (Sáb/Dom).');
+        return;
+    }
+
+    const actionsSummary = [];
+    if (allowLateSubmission) actionsSummary.push(`Prórroga de envío extemporáneo (${lateHoursDuration}h)`);
+    if (allowWeekend) actionsSummary.push('Captura de Fin de Semana (Sáb/Dom)');
+
+    const confirmed = await window.ArvicDialog.confirm({
+        title: 'Confirmar Habilitación de Permisos',
+        message: `Se habilitará ${actionsSummary.join(' + ')} para ${userIds.length} consultor${userIds.length === 1 ? '' : 'es'} en la semana ${_permTabState.weekStart} al ${_permTabState.weekEnd}. Cada consultor recibirá una notificación y su semana se desbloqueará de inmediato.`,
+        confirmText: `Sí, habilitar (${userIds.length})`,
+        cancelText: 'Cancelar',
+        variant: 'primary',
+        icon: 'fa-unlock-keyhole'
+    });
+    if (!confirmed) return;
+
+    const payload = {
+        userIds,
+        weekStart: _permTabState.weekStart
+    };
+    if (allowLateSubmission) {
+        payload.allowLateSubmission = true;
+        payload.lateHoursDuration = lateHoursDuration;
+    }
+    if (allowWeekend) {
+        payload.allowWeekend = true;
+    }
+
+    const applyBtn = document.getElementById('btnApplyBulkTimesheetPerms');
+    _permTabState.isApplyingBulk = true;
+    if (applyBtn) {
+        applyBtn.disabled = true;
+        applyBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Aplicando...';
+    }
+
+    try {
+        const res = await window.PortalDB.grantTimesheetPermissionsBulk(payload);
+        if (res && res.success) {
+            window.NotificationUtils.success(res.message || 'Permisos aplicados correctamente.');
+            _permTabState.selectedIds.clear();
+            loadNotifications();
+            updateNotificationBadge();
+            await renderPermisosTimesheetSection(_permTabState.weekStart);
+        } else {
+            window.NotificationUtils.error(res?.message || 'No se pudieron aplicar los permisos.');
+        }
+    } catch (error) {
+        console.error('❌ Error aplicando permisos en lote:', error);
+        window.NotificationUtils.error('Error al aplicar permisos en lote.');
+    } finally {
+        _permTabState.isApplyingBulk = false;
+        if (applyBtn) {
+            applyBtn.disabled = false;
+            updatePermTabSelectionSummary();
+        }
+    }
+}
+window.applyBulkTimesheetPermissions = applyBulkTimesheetPermissions;
 
 window.approveTimesheet = approveTimesheet;
 window.rejectTimesheet = rejectTimesheet;
@@ -17147,6 +17716,7 @@ const HUB_CONFIGS = {
     reportes: {
         sections: [
             'timesheets-semanales',
+            'permisos-timesheet',
             'reportes-pendientes',
             'reportes-validados',
             'reportes-aprobados',
@@ -17155,6 +17725,7 @@ const HUB_CONFIGS = {
         ],
         tabs: [
             { id: 'timesheets-semanales', label: 'Timesheets Semanales', icon: 'fa-solid fa-table-columns' },
+            { id: 'permisos-timesheet', label: 'Permisos y Prórrogas', icon: 'fa-solid fa-key' },
             { id: 'reportes-pendientes', label: 'Reportes Pendientes', icon: 'fa-solid fa-clock' },
             { id: 'reportes-validados', label: 'Validados (En Revisión)', icon: 'fa-solid fa-clipboard-check', pmOnly: true },
             { id: 'reportes-aprobados', label: 'Reportes Aprobados', icon: 'fa-solid fa-circle-check' },
@@ -17233,6 +17804,9 @@ function initHubTabs() {
     if (isPM && typeof updatePMValidatedTabBadge === 'function') {
         updatePMValidatedTabBadge();
     }
+    if (typeof refreshAdminPermRequestsBadge === 'function') {
+        refreshAdminPermRequestsBadge();
+    }
 }
 
 // --- 2. SLIDE-OVER DETAIL DRAWER ---
@@ -17284,6 +17858,7 @@ const SEARCH_NAV_ITEMS = [
     { title: 'Crear Asignación de Proyecto', section: 'asignar-proyectos', category: 'Asignaciones', icon: 'fa-solid fa-plus' },
     { title: 'Asignaciones de Tareas', section: 'taskAssignments', category: 'Asignaciones', icon: 'fa-solid fa-tasks' },
     { title: 'Timesheets Semanales', section: 'timesheets-semanales', category: 'Reportes', icon: 'fa-solid fa-table-columns' },
+    { title: 'Permisos y Prórrogas (Extemporáneo / Fin de Semana)', section: 'permisos-timesheet', category: 'Reportes', icon: 'fa-solid fa-key' },
     { title: 'Reportes Pendientes', section: 'reportes-pendientes', category: 'Reportes', icon: 'fa-solid fa-clock' },
     { title: 'Reportes Aprobados', section: 'reportes-aprobados', category: 'Reportes', icon: 'fa-solid fa-circle-check' },
     { title: 'Sistema de Reportes (Excel)', section: 'generar-reporte', category: 'Reportes', icon: 'fa-solid fa-file-excel' },

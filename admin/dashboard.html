@@ -749,6 +749,159 @@
                         </div>
                     </div>
 
+                    <!-- SECCIÓN: PERMISOS Y PRÓRROGAS (ENVÍO EXTEMPORÁNEO Y FIN DE SEMANA) -->
+                    <div id="permisos-timesheet-section" class="content-section">
+                        <div class="perm-tab-wrapper" style="display:flex; flex-direction:column; gap:20px;">
+
+                            <!-- BLOQUE 1: SOLICITUDES PENDIENTES DE CONSULTORES -->
+                            <div class="perm-card" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:12px; padding:18px 20px; box-shadow:0 1px 3px rgba(15,23,42,0.04);">
+                                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+                                    <div>
+                                        <h3 style="margin:0; font-size:1rem; font-weight:700; color:#0f172a; display:flex; align-items:center; gap:8px;">
+                                            <i class="fa-solid fa-inbox" style="color:#d97706;"></i>
+                                            Solicitudes Pendientes de Consultores
+                                            <span id="permTabPendingCountBadge" style="display:none; background:#fef3c7; color:#b45309; border:1px solid #fde68a; border-radius:999px; padding:2px 9px; font-size:0.75rem; font-weight:700;">0</span>
+                                        </h3>
+                                        <p style="margin:4px 0 0; font-size:0.82rem; color:#64748b;">
+                                            Solicitudes enviadas por los consultores para envío extemporáneo o captura en fin de semana (Sáb/Dom). Al aprobar o rechazar se notifica al consultor al instante.
+                                        </p>
+                                    </div>
+                                    <button type="button" class="btn btn-secondary btn-sm" onclick="renderPermisosTimesheetSection()" title="Actualizar solicitudes y estado de consultores">
+                                        <i class="fa-solid fa-rotate"></i> Actualizar
+                                    </button>
+                                </div>
+                                <div id="permTabPendingRequestsContainer">
+                                    <p style="font-size:0.84rem; color:#94a3b8; margin:0;">Cargando solicitudes...</p>
+                                </div>
+                            </div>
+
+                            <!-- BLOQUE 2: HABILITAR PERMISOS POR SEMANA (INDIVIDUAL O MASIVO) -->
+                            <div class="perm-card" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:12px; padding:18px 20px; box-shadow:0 1px 3px rgba(15,23,42,0.04);">
+                                <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px; margin-bottom:16px;">
+                                    <div>
+                                        <h3 style="margin:0; font-size:1rem; font-weight:700; color:#0f172a; display:flex; align-items:center; gap:8px;">
+                                            <i class="fa-solid fa-key" style="color:#0284c7;"></i>
+                                            Habilitar Envío Extemporáneo o Fin de Semana
+                                        </h3>
+                                        <p style="margin:4px 0 0; font-size:0.82rem; color:#64748b;">
+                                            Elige una semana y habilita uno, varios o todos los consultores pendientes sin esperar a que envíen solicitud individual.
+                                        </p>
+                                    </div>
+                                    <div id="permTabWeekSummaryBadge" style="font-size:0.8rem; font-weight:600; color:#1e3a8a; background:#eff6ff; border:1px solid #bfdbfe; padding:6px 12px; border-radius:8px;">
+                                        Cargando semana...
+                                    </div>
+                                </div>
+
+                                <!-- Selector de semana y filtros -->
+                                <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center; padding:12px 14px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; margin-bottom:14px;">
+                                    <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                                        <button type="button" id="btnPermWeekLast" class="btn btn-sm btn-secondary" onclick="setPermTabWeekOffset(-7)" style="font-weight:600;">
+                                            <i class="fa-solid fa-backward-step"></i> Semana pasada
+                                        </button>
+                                        <button type="button" id="btnPermWeekCurrent" class="btn btn-sm btn-secondary" onclick="setPermTabWeekOffset(0)" style="font-weight:600;">
+                                            <i class="fa-solid fa-calendar-week"></i> Semana actual
+                                        </button>
+                                    </div>
+                                    <div style="display:flex; align-items:center; gap:6px;">
+                                        <label for="permTabWeekInput" style="font-size:0.8rem; font-weight:600; color:#475569; white-space:nowrap;">Semana (Lun):</label>
+                                        <input type="date" id="permTabWeekInput" onchange="onPermTabWeekInputChange(this.value)" style="padding:6px 10px; border:1px solid #cbd5e1; border-radius:6px; font-size:0.84rem; background:#ffffff;">
+                                    </div>
+                                    <div id="permTabCompanyFilterWrap" style="display:none; align-items:center; gap:6px;">
+                                        <label for="permTabCompanySelect" style="font-size:0.8rem; font-weight:600; color:#475569; white-space:nowrap;">Empresa:</label>
+                                        <select id="permTabCompanySelect" onchange="onPermTabCompanyChange(this.value)" style="padding:6px 10px; border:1px solid #cbd5e1; border-radius:6px; font-size:0.84rem; background:#ffffff; min-width:170px;">
+                                            <option value="all">Todas las empresas</option>
+                                        </select>
+                                    </div>
+                                    <div style="display:flex; align-items:center; gap:6px; margin-left:auto;">
+                                        <select id="permTabStateFilter" onchange="renderPermTabConsultorsTable()" style="padding:6px 10px; border:1px solid #cbd5e1; border-radius:6px; font-size:0.82rem; background:#ffffff;">
+                                            <option value="all">Mostrar: Todos</option>
+                                            <option value="pending" selected>Mostrar: Solo pendientes de envío</option>
+                                            <option value="submitted">Mostrar: Ya enviados</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <!-- Barra de acción masiva -->
+                                <div style="display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; padding:12px 14px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:10px; margin-bottom:14px;">
+                                    <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+                                        <button type="button" class="btn btn-sm btn-secondary" onclick="selectPermTabConsultors('pending')" style="font-size:0.78rem;">
+                                            <i class="fa-solid fa-check-double"></i> Seleccionar pendientes
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-secondary" onclick="selectPermTabConsultors('all')" style="font-size:0.78rem;">
+                                            Todos
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-secondary" onclick="selectPermTabConsultors('none')" style="font-size:0.78rem;">
+                                            Ninguno
+                                        </button>
+                                        <span id="permTabSelectedCountLabel" style="font-size:0.8rem; font-weight:700; color:#1e40af; margin-left:4px;">0 seleccionados</span>
+                                    </div>
+
+                                    <div style="display:flex; flex-wrap:wrap; gap:12px; align-items:center;">
+                                        <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.83rem; font-weight:600; color:#0f172a; cursor:pointer; margin:0;">
+                                            <input type="checkbox" id="permBulkLateChk" checked onchange="togglePermBulkLateHours(this.checked)">
+                                            Envío Extemporáneo
+                                        </label>
+                                        <select id="permBulkLateHours" style="padding:5px 8px; border:1px solid #93c5fd; border-radius:6px; font-size:0.82rem; background:#ffffff; color:#0f172a;">
+                                            <option value="12">12 horas</option>
+                                            <option value="24" selected>24 horas</option>
+                                            <option value="48">48 horas</option>
+                                            <option value="72">72 horas (3 días)</option>
+                                            <option value="120">5 días (120h)</option>
+                                            <option value="168">7 días (168h)</option>
+                                        </select>
+                                        <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.83rem; font-weight:600; color:#0f172a; cursor:pointer; margin:0;">
+                                            <input type="checkbox" id="permBulkWeekendChk">
+                                            Fin de Semana (Sáb/Dom)
+                                        </label>
+                                        <button type="button" id="btnApplyBulkTimesheetPerms" class="btn btn-primary btn-sm" onclick="applyBulkTimesheetPermissions()" style="padding:7px 14px; font-weight:600;">
+                                            <i class="fa-solid fa-unlock-keyhole"></i> Aplicar Permisos
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <!-- Tabla de consultores -->
+                                <div class="admin-ts-table-container">
+                                    <table class="crud-table" id="permTabConsultorsTable">
+                                        <thead>
+                                            <tr>
+                                                <th style="width:40px; text-align:center;">
+                                                    <input type="checkbox" id="permTabSelectAllChk" onchange="togglePermTabSelectAllVisible(this.checked)" title="Seleccionar visibles">
+                                                </th>
+                                                <th>Consultor</th>
+                                                <th>Estado en la Semana</th>
+                                                <th>Permisos / Solicitud</th>
+                                                <th style="text-align:right;">Acción Rápida</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="permTabConsultorsTableBody">
+                                            <tr><td colspan="5" class="empty-cell">Cargando consultores...</td></tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+
+                            <!-- BLOQUE 3: PERMISOS VIGENTES -->
+                            <div class="perm-card" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:12px; padding:18px 20px; box-shadow:0 1px 3px rgba(15,23,42,0.04);">
+                                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+                                    <div>
+                                        <h3 style="margin:0; font-size:1rem; font-weight:700; color:#0f172a; display:flex; align-items:center; gap:8px;">
+                                            <i class="fa-solid fa-shield-halved" style="color:#16a34a;"></i>
+                                            Permisos Vigentes
+                                            <span id="permTabActiveCountBadge" style="background:#dcfce7; color:#15803d; border:1px solid #bbf7d0; border-radius:999px; padding:2px 9px; font-size:0.75rem; font-weight:700;">0</span>
+                                        </h3>
+                                        <p style="margin:4px 0 0; font-size:0.82rem; color:#64748b;">
+                                            Prórrogas y permisos de fin de semana actualmente activos. Puedes revocarlos o renovarlos en cualquier momento.
+                                        </p>
+                                    </div>
+                                </div>
+                                <div id="permTabActiveGrantsContainer">
+                                    <p style="font-size:0.84rem; color:#94a3b8; margin:0;">Cargando permisos vigentes...</p>
+                                </div>
+                            </div>
+
+                        </div>
+                    </div>
+
                     <!-- SECCIÓN: PANEL GENERAL (Dashboard Resumen) -->
                     <div id="panel-general-section" class="content-section active">
                         <div class="section-header">
@@ -769,6 +922,9 @@
                                 <div style="display:flex; gap:8px; flex-wrap:wrap;">
                                     <button type="button" class="btn btn-primary" style="padding:8px 14px; font-size:0.84rem;" onclick="showSection('timesheets-semanales')">
                                         <i class="fa-solid fa-calendar-check"></i> Timesheets
+                                    </button>
+                                    <button type="button" class="btn btn-secondary" style="padding:8px 14px; font-size:0.84rem; background:#fffbeb; color:#b45309; border:1px solid #fde68a;" onclick="showSection('permisos-timesheet')">
+                                        <i class="fa-solid fa-key"></i> Permisos y Prórrogas
                                     </button>
                                     <button type="button" class="btn btn-secondary" style="padding:8px 14px; font-size:0.84rem;" onclick="showSection('crear-asignacion')">
                                         <i class="fa-solid fa-link"></i> Asignar Trabajo
@@ -3099,7 +3255,7 @@
         </div>
     </div>
 
-    <script src="../js/databaseMongoDB.js?v=68"></script>
+    <script src="../js/databaseMongoDB.js?v=69"></script>
     <script src="../js/modules/toastSystem.js?v=35"></script>
     <script src="../js/arvic-dialogs.js?v=2"></script>
     <script src="../js/auth.js?v=58"></script>
@@ -3117,7 +3273,7 @@
     <script src="../js/modules/users/index.js?v=38"></script>
     <script src="../js/module-acronym-utils.js?v=37"></script>
     
-    <script src="admin.js?v=106"></script>
+    <script src="admin.js?v=107"></script>
     <script src="../js/modules/billingModule.js?v=54"></script>
 
 

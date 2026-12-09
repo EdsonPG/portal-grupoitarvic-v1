@@ -1782,6 +1782,7 @@ class PortalDatabase {
             const q = new URLSearchParams();
             if (params.userId) q.set('userId', params.userId);
             if (params.weekStart) q.set('weekStart', params.weekStart);
+            if (params.companyId && params.companyId !== 'all') q.set('companyId', params.companyId);
             if (params.onlyPendingRequests) q.set('onlyPendingRequests', 'true');
             const qs = q.toString();
             const res = await fetch(`${this.API_URL}/timesheet-permissions${qs ? '?' + qs : ''}`, {
@@ -1822,16 +1823,33 @@ class PortalDatabase {
         }
     }
 
-    async getPendingConsultorsForWeek(weekStart = '') {
+    async grantTimesheetPermissionsBulk(payload) {
         try {
-            const qs = weekStart ? `?weekStart=${encodeURIComponent(weekStart)}` : '';
-            const res = await fetch(`${this.API_URL}/timesheet-permissions/pending-consultors${qs}`, {
+            const res = await fetch(`${this.API_URL}/timesheet-permissions/grant-bulk`, {
+                method: 'PUT',
+                headers: this.getHeaders(),
+                body: JSON.stringify(payload)
+            });
+            return await res.json();
+        } catch (error) {
+            console.error('❌ Error otorgando permisos en lote:', error);
+            return { success: false, message: 'Error de conexión' };
+        }
+    }
+
+    async getPendingConsultorsForWeek(weekStart = '', companyId = '') {
+        try {
+            const q = new URLSearchParams();
+            if (weekStart) q.set('weekStart', weekStart);
+            if (companyId && companyId !== 'all') q.set('companyId', companyId);
+            const qs = q.toString();
+            const res = await fetch(`${this.API_URL}/timesheet-permissions/pending-consultors${qs ? '?' + qs : ''}`, {
                 headers: this.getHeaders()
             });
             return await res.json();
         } catch (error) {
             console.error('❌ Error consultando consultores pendientes:', error);
-            return { success: false, pending: [], message: 'Error de conexión' };
+            return { success: false, pending: [], submitted: [], message: 'Error de conexión' };
         }
     }
 
