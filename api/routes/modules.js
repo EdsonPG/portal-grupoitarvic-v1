@@ -9,6 +9,10 @@ function isAdmin(req) {
   return req.user?.role === 'admin';
 }
 
+function isAnyAdmin(req) {
+  return req.user?.role === 'admin' || req.user?.role === 'admin_operativo';
+}
+
 async function getVisibleModuleIds(req) {
   if (isAdmin(req) || req.user?.role === 'admin_operativo') return null;
 
@@ -50,6 +54,14 @@ function requireAdmin(req, res) {
   return true;
 }
 
+function requireAnyAdmin(req, res) {
+  if (!isAnyAdmin(req)) {
+    res.status(403).json({ success: false, message: 'Acceso denegado: Se requiere rol de administrador o Project Manager' });
+    return false;
+  }
+  return true;
+}
+
 router.get('/', async (req, res) => {
   try {
     const visibleModuleIds = await getVisibleModuleIds(req);
@@ -77,31 +89,60 @@ router.get('/:id', async (req, res) => {
 });
 
 router.post('/', async (req, res) => {
-  if (!requireAdmin(req, res)) return;
+  if (!requireAnyAdmin(req, res)) return;
 
   try {
-    const data = req.body;
-    
-    if (!data.moduleId) {
-      data.moduleId = `MOD${Date.now()}`;
+    const data = { ...req.body };
+    const cleanName = String(data.name || '').trim();
+    if (!cleanName) {
+      return res.status(400).json({ success: false, message: 'El nombre del módulo es requerido' });
+    }
+    data.name = cleanName;
+    if (data.description !== undefined) {
+      data.description = String(data.description || '').trim();
+    }
+
+    // Garantizar moduleId único (evita colisiones si el frontend envía uno repetido)
+    if (!data.moduleId || await Module.exists({ moduleId: data.moduleId })) {
+      let uniqueId;
+      let exists = true;
+      while (exists) {
+        const rand = Math.floor(1000 + Math.random() * 9000);
+        uniqueId = `MOD${rand}`;
+        exists = Boolean(await Module.exists({ moduleId: uniqueId }));
+      }
+      data.moduleId = uniqueId;
     }
 
     const module = new Module(data);
     await module.save();
-    res.status(201).json({ success: true, message: 'Módulo creado', data: module });
+    res.status(201).json({ success: true, message: 'Módulo creado exitosamente', data: module });
   } catch (error) {
     res.status(400).json({ success: false, message: error.message });
   }
 });
 
 router.put('/:id', async (req, res) => {
-  if (!requireAdmin(req, res)) return;
+  if (!requireAnyAdmin(req, res)) return;
 
   try {
+    const updates = { ...req.body };
+    if (updates.name !== undefined) {
+      const cleanName = String(updates.name || '').trim();
+      if (!cleanName) {
+        return res.status(400).json({ success: false, message: 'El nombre del módulo es requerido' });
+      }
+      updates.name = cleanName;
+    }
+    if (updates.description !== undefined) {
+      updates.description = String(updates.description || '').trim();
+    }
+    delete updates.moduleId;
+
     const module = await Module.findOneAndUpdate(
       { moduleId: req.params.id },
-      req.body,
-      { new: true }
+      updates,
+      { new: true, runValidators: true }
     );
 
     if (!module) {

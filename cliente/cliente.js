@@ -1177,10 +1177,13 @@ let clientNotifsInterval = null;
 function initClientNotifications() {
     updateClientNotificationBadge();
     
-    // Polling periódico cada 30 segundos
+    // Polling periódico cada 30 segundos (pausado si la pestaña está oculta o cerrando sesión)
     if (clientNotifsInterval) clearInterval(clientNotifsInterval);
     clientNotifsInterval = setInterval(() => {
-        updateClientNotificationBadge();
+        const hasToken = !!(localStorage.getItem('arvic_token') || sessionStorage.getItem('arvic_token'));
+        if (!document.hidden && hasToken && !window.AuthSys?._isRedirecting) {
+            updateClientNotificationBadge();
+        }
     }, 30000);
 
     // Cerrar panel al hacer clic en cualquier parte exterior
@@ -1378,6 +1381,9 @@ async function markAllNotificationsRead() {
 }
 
 async function updateClientNotificationBadge() {
+    const token = localStorage.getItem('arvic_token') || sessionStorage.getItem('arvic_token');
+    if (!token || window.AuthSys?._isRedirecting) return;
+
     const user = window.AuthSys ? window.AuthSys.getCurrentUser() : null;
     if (!user || !user.userId) return;
 

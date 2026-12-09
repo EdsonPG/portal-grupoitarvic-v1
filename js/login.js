@@ -80,95 +80,26 @@ function setupKeyboardNavigation() {
     });
 }
 
-function safeSetPrefetchCache(key, payload) {
-    try {
-        // Limpiar cachés de prefetch anteriores de cualquier rol para liberar cuota
-        localStorage.removeItem('arvic_admin_prefetched_data');
-        localStorage.removeItem('arvic_consultor_prefetched_data');
-        localStorage.removeItem('arvic_cliente_prefetched_data');
-        localStorage.setItem(key, JSON.stringify(payload));
-    } catch (storageErr) {
-        try { localStorage.removeItem(key); } catch (e) { }
-        console.warn(`⚠️ Prefetch omitido para ${key} (cuota de almacenamiento excedida); el panel cargará directo desde el servidor.`);
-    }
-}
-
 let pending2FATempToken = null;
 let pending2FAUserId = null;
 let resend2FACooldownTimer = null;
 
 async function completePostLoginFlow(user, userId, activeButton) {
-    showLoadingState(activeButton, true, 'Cargando datos del sistema...');
+    // Limpiar cachés viejas de prefetch para que el panel realice una única carga limpia y rápida
+    try {
+        localStorage.removeItem('arvic_admin_prefetched_data');
+        localStorage.removeItem('arvic_consultor_prefetched_data');
+        localStorage.removeItem('arvic_cliente_prefetched_data');
+        localStorage.setItem('arvic_last_user_id', userId || user.userId || '');
+    } catch (_) { }
 
-    // Pre-cargar datos del portal según el rol (Consolidado, tolerante a cuota de localStorage)
-    if (user.role === 'admin' || user.role === 'admin_operativo') {
-        const res = await window.PortalDB.getAllAdminData();
-        if (res && res.success && res.data) {
-            window.PortalDB.prefillCacheFromAllData(res.data);
-
-            safeSetPrefetchCache('arvic_admin_prefetched_data', {
-                users: window.PortalDB.cache.users,
-                companies: window.PortalDB.cache.companies,
-                projects: window.PortalDB.cache.projects,
-                assignments: window.PortalDB.cache.assignments,
-                supports: window.PortalDB.cache.supports,
-                modules: window.PortalDB.cache.modules,
-                reports: window.PortalDB.cache.reports,
-                projectAssignments: window.PortalDB.cache.projectAssignments,
-                taskAssignments: window.PortalDB.cache.taskAssignments,
-                tarifario: window.PortalDB.cache.tarifario,
-                timestamp: Date.now()
-            });
-        } else {
-            throw new Error(res ? res.message : 'Error al precargar datos de Admin');
-        }
-    } else if (user.role === 'consultor') {
-        const res = await window.PortalDB.getAllConsultorData();
-        if (res && res.success && res.data) {
-            window.PortalDB.prefillConsultorCacheFromAllData(res.data);
-
-            safeSetPrefetchCache('arvic_consultor_prefetched_data', {
-                supportAssignmentsData: Object.values(window.PortalDB.cache.assignments || {}),
-                allProjectAssignments: Object.values(window.PortalDB.cache.projectAssignments || {}),
-                allTaskAssignments: Object.values(window.PortalDB.cache.taskAssignments || {}),
-                companiesList: Object.values(window.PortalDB.cache.companies || {}),
-                supportsList: Object.values(window.PortalDB.cache.supports || {}),
-                modulesList: Object.values(window.PortalDB.cache.modules || {}),
-                projectsList: Object.values(window.PortalDB.cache.projects || {}),
-                allReportsList: Object.values(window.PortalDB.cache.reports || {}),
-                timestamp: Date.now()
-            });
-        } else {
-            throw new Error(res ? res.message : 'Error al precargar datos de Consultor');
-        }
-    } else if (user.role === 'cliente') {
-        const res = await window.PortalDB.getAllClienteData();
-        if (res && res.success && res.data) {
-            window.PortalDB.prefillClienteCacheFromAllData(res.data);
-
-            safeSetPrefetchCache('arvic_cliente_prefetched_data', {
-                company: res.data.company,
-                companiesList: Object.values(window.PortalDB.cache.companies || {}),
-                supportsList: Object.values(window.PortalDB.cache.supports || {}),
-                modulesList: Object.values(window.PortalDB.cache.modules || {}),
-                projectsList: Object.values(window.PortalDB.cache.projects || {}),
-                allReportsList: Object.values(window.PortalDB.cache.reports || {}),
-                allTarifarioList: Object.values(window.PortalDB.cache.tarifario || {}),
-                timestamp: Date.now()
-            });
-        } else {
-            console.warn('Advertencia al precargar datos de Cliente:', res?.message);
-        }
+    if (activeButton) {
+        showLoadingState(activeButton, true, 'Entrando al panel...');
     }
+    showSuccess(`¡Bienvenido ${user.name}! Entrando...`);
 
-    showSuccess(`¡Bienvenido ${user.name}! Redirigiendo...`);
-
-    // Guardar último usuario exitoso
-    try { localStorage.setItem('arvic_last_user_id', userId || user.userId || ''); } catch (e) { }
-
-    setTimeout(() => {
-        redirectToUserDashboard(user);
-    }, 800);
+    // Redirección inmediata sin bloquear el botón esperando precargas redundantes en localStorage
+    redirectToUserDashboard(user);
 }
 
 async function handleLogin(e) {
@@ -253,17 +184,18 @@ function redirectToUserDashboard(user = null) {
         return;
     }
 
-    // Redireccionar según el rol (usando replace para evitar ciclos con el historial del navegador)
+    // Redireccionar según el rol (usando replace y rutas absolutas para evitar ciclos con el historial)
+    const isFileProtocol = window.location.protocol === 'file:';
     switch (currentUser.role) {
         case 'admin':
         case 'admin_operativo':
-            window.location.replace('admin/dashboard.html');
+            window.location.replace(isFileProtocol ? 'admin/dashboard.html' : '/admin/dashboard.html');
             break;
         case 'consultor':
-            window.location.replace('consultor/dashboard.html');
+            window.location.replace(isFileProtocol ? 'consultor/dashboard.html' : '/consultor/dashboard.html');
             break;
         case 'cliente':
-            window.location.replace('cliente/dashboard.html');
+            window.location.replace(isFileProtocol ? 'cliente/dashboard.html' : '/cliente/dashboard.html');
             break;
         default:
             showError('Tipo de usuario no válido');

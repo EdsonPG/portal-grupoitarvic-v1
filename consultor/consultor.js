@@ -552,6 +552,9 @@ async function markAllNotificationsRead() {
 }
 
 async function updateNotificationBadge() {
+    const token = localStorage.getItem('arvic_token') || sessionStorage.getItem('arvic_token');
+    if (!token || window.AuthSys?._isRedirecting) return;
+
     const userId = notifCurrentUserId || (currentUser ? currentUser.userId : null);
     if (!userId) return;
     try {
@@ -570,9 +573,10 @@ async function updateNotificationBadge() {
     }
 }
 
-// Auto-actualizar badge cada 30 segundos
+// Auto-actualizar badge cada 30 segundos (pausado si la pestaña está oculta o cerrando sesión)
 setInterval(() => {
-    if (window.PortalDB && currentUser) {
+    const hasToken = !!(localStorage.getItem('arvic_token') || sessionStorage.getItem('arvic_token'));
+    if (window.PortalDB && currentUser && !document.hidden && hasToken && !window.AuthSys?._isRedirecting) {
         updateNotificationBadge();
     }
 }, 30000);
@@ -773,8 +777,10 @@ function setupEventListeners() {
             reportForm.addEventListener('submit', handleCreateReport);
         }
 
-        // Auto-refresh en segundo plano cada 10 segundos
+        // Auto-refresh en segundo plano cada 30 segundos (pausado si la pestaña está oculta o cerrando sesión)
         setInterval(() => {
+            const hasToken = !!(localStorage.getItem('arvic_token') || sessionStorage.getItem('arvic_token'));
+            if (document.hidden || !hasToken || window.AuthSys?._isRedirecting) return;
             if (isInitialized && !isUserInteracting() && !isSavingTimesheet) {
                 if (pendingRealtimeRefresh) {
                     console.log('🔄 Ejecutando refresco en tiempo real pospuesto...');
@@ -784,7 +790,7 @@ function setupEventListeners() {
                     silentDataRefresh();
                 }
             }
-        }, 10000);
+        }, 30000);
 
         // Escuchar eventos en tiempo real via SSE
         document.addEventListener('timesheetUpdated', async (e) => {
@@ -849,11 +855,28 @@ let consultorCache = {
 };
 
 // Actualización silenciosa en segundo plano
+let isSilentConsultorRefreshing = false;
 async function silentDataRefresh() {
+    if (isSilentConsultorRefreshing || document.hidden) return;
+    const token = localStorage.getItem('arvic_token') || sessionStorage.getItem('arvic_token');
+    if (!token || window.AuthSys?._isRedirecting) {
+        if (!token && window.AuthSys && !window.AuthSys._isRedirecting) {
+            window.AuthSys.redirectToLogin();
+        }
+        return;
+    }
+
+    isSilentConsultorRefreshing = true;
     try {
         const oldAssignmentsCount = userAssignments.length;
 
         const res = await window.PortalDB.getAllConsultorData();
+        if (res && res.status === 401) {
+            if (window.AuthSys && typeof window.AuthSys.handleSessionExpired === 'function') {
+                window.AuthSys.handleSessionExpired();
+            }
+            return;
+        }
         if (!res || !res.success || !res.data) {
             console.warn('⚠️ No se pudieron obtener los datos actualizados del consultor');
             return;
@@ -919,6 +942,8 @@ async function silentDataRefresh() {
 
     } catch (error) {
         console.error('Error en actualización silenciosa:', error);
+    } finally {
+        isSilentConsultorRefreshing = false;
     }
 }
 
@@ -3871,6 +3896,24 @@ function showDetailPopover(anchor, rowId, dayKey, options = {}) {
     const existingEvidence = dayData.evidence || [];
     activePopoverEvidence = Array.isArray(existingEvidence) ? JSON.parse(JSON.stringify(existingEvidence)) : [];
 
+    // Si el día tiene evidencias diferidas (sin url base64), hidratarlas bajo demanda desde MongoDB
+    if (activePopoverEvidence.some(ev => ev && !ev.url) && dayData.reportId && window.PortalDB?.getReportEvidence) {
+        window.PortalDB.getReportEvidence(dayData.reportId).then((fullEv) => {
+            if (!Array.isArray(fullEv) || fullEv.length === 0) return;
+            if (!document.getElementById('tsDetailModalBackdrop')) return;
+            const merged = fullEv.map(ev => ({ ...ev, _reportId: dayData.reportId }));
+            // Conservar cualquier evidencia recién agregada en esta apertura
+            const newlyAdded = activePopoverEvidence.filter(ev => ev && ev.url && !merged.some(m => m.url === ev.url));
+            activePopoverEvidence = [...merged, ...newlyAdded];
+            if (timesheetDraft[rowId]?.days?.[dayKey]) {
+                timesheetDraft[rowId].days[dayKey].evidence = JSON.parse(JSON.stringify(activePopoverEvidence));
+            }
+            if (typeof renderEvidenceThumbnails === 'function') {
+                renderEvidenceThumbnails();
+            }
+        }).catch(err => console.warn('⚠️ Error hidratando evidencias del día:', err));
+    }
+
     const dayNames = { mon: 'Lunes', tue: 'Martes', wed: 'Miércoles', thu: 'Jueves', fri: 'Viernes', sat: 'Sábado', sun: 'Domingo' };
     const dayIndexMap = { mon: 0, tue: 1, wed: 2, thu: 3, fri: 4, sat: 5, sun: 6 };
     const dIdx = dayIndexMap[dayKey] ?? 0;
@@ -4222,7 +4265,7 @@ async function validateTimesheetForSubmit(isAdditionalMode = false) {
             const cell = row.days?.[dk] || {};
             const h = Number(cell.hours) || 0;
             const d = (cell.detail || '').trim();
-            const ev = Array.isArray(cell.evidence) ? cell.evidence.filter(e => e && e.url) : [];
+            const ev = Array.isArray(cell.evidence) ? cell.evidence.filter(e => e && (e.url || e._id || e.name || e._storedInDB)) : [];
             const isAlreadySubmitted = cell.status === 'Pendiente' || cell.status === 'Validado' || cell.status === 'Aprobado';
 
             dayTotalsAllRows[idx] += h;
@@ -4609,7 +4652,7 @@ function loadTimesheetDraft(weekStartStr, existingTs) {
                 base[dk] = {
                     hours: Number(c.hours) || 0,
                     detail: c.detail || '',
-                    evidence: Array.isArray(c.evidence) ? c.evidence.filter(ev => ev && ev.url) : [],
+                    evidence: Array.isArray(c.evidence) ? c.evidence.filter(ev => ev && (ev.url || ev._id || ev.name || ev._storedInDB)) : [],
                     status: c.status || 'Borrador',
                     reportId: c.reportId || null
                 };
@@ -5520,10 +5563,19 @@ window.viewTimesheetWeek = viewTimesheetWeek;
 /**
  * Modal emergente de detalle de un reporte / ticket individual (desde notificaciones)
  */
-function showConsultorReportDetailModal(report) {
+async function showConsultorReportDetailModal(report) {
     if (!report) return;
     const existingModal = document.getElementById('consultorReportDetailModal');
     if (existingModal) existingModal.remove();
+
+    // Hidratar evidencias completas bajo demanda si llegaron diferidas
+    const rid = report.reportId || report.id;
+    if (rid && Array.isArray(report.evidence) && report.evidence.some(ev => ev && !ev.url) && window.PortalDB?.getReportEvidence) {
+        const fullEv = await window.PortalDB.getReportEvidence(rid);
+        if (Array.isArray(fullEv) && fullEv.length > 0) {
+            report.evidence = fullEv;
+        }
+    }
 
     const isDark = document.body.classList.contains('dark-mode') || document.documentElement.getAttribute('data-theme') === 'dark';
     const bgCard = isDark ? '#111827' : '#ffffff';
@@ -5662,6 +5714,39 @@ async function showConsultorTimesheetDetailModal(timesheetId) {
 
     const DAY_NAMES = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
     const weekStartObj = new Date(ts.weekStart + 'T00:00:00');
+
+    // Hidratar evidencias completas de la semana en un solo lote bajo demanda
+    if (Array.isArray(ts.entries) && window.PortalDB?.getReportEvidencesBatch) {
+        const missingIds = new Set();
+        ts.entries.forEach(entry => {
+            DAY_KEYS.forEach(dk => {
+                const dayData = entry.days?.[dk];
+                if (!dayData || !Array.isArray(dayData.evidence) || !dayData.evidence.some(ev => ev && !ev.url)) return;
+                const rIds = Array.isArray(dayData.reportIds) && dayData.reportIds.length > 0
+                    ? dayData.reportIds
+                    : (dayData.reportId ? [dayData.reportId] : []);
+                rIds.forEach(id => missingIds.add(id));
+                dayData.evidence.forEach(ev => { if (ev?._reportId) missingIds.add(ev._reportId); });
+            });
+        });
+        if (missingIds.size > 0) {
+            const evMap = await window.PortalDB.getReportEvidencesBatch(Array.from(missingIds));
+            ts.entries.forEach(entry => {
+                DAY_KEYS.forEach(dk => {
+                    const dayData = entry.days?.[dk];
+                    if (!dayData || !Array.isArray(dayData.evidence) || !dayData.evidence.some(ev => ev && !ev.url)) return;
+                    const rIds = Array.isArray(dayData.reportIds) && dayData.reportIds.length > 0
+                        ? dayData.reportIds
+                        : (dayData.reportId ? [dayData.reportId] : []);
+                    const hydrated = [];
+                    rIds.forEach(id => {
+                        if (Array.isArray(evMap[id])) evMap[id].forEach(ev => hydrated.push({ ...ev, _reportId: id }));
+                    });
+                    if (hydrated.length > 0) dayData.evidence = hydrated;
+                });
+            });
+        }
+    }
 
     let entriesHtml = '';
     if (Array.isArray(ts.entries) && ts.entries.length > 0) {

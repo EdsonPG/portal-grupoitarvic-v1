@@ -221,7 +221,40 @@ async function findScopedReport(req, reportId) {
   return report;
 }
 
-// GET todos los reportes
+function mergeDeferredEvidence(incomingEvidence, existingEvidence = []) {
+  if (!Array.isArray(incomingEvidence)) return existingEvidence;
+  const existingArr = Array.isArray(existingEvidence) ? existingEvidence : [];
+  const merged = [];
+
+  for (const item of incomingEvidence) {
+    if (!item) continue;
+    if (item.url && String(item.url).trim() !== '') {
+      merged.push(item);
+      continue;
+    }
+    // Evidencia diferida (stub sin url base64): restaurar url original desde MongoDB
+    const itemId = item._id ? String(item._id) : null;
+    const match = existingArr.find(ex => {
+      if (!ex || !ex.url) return false;
+      if (itemId && ex._id && String(ex._id) === itemId) return true;
+      if (item.name && ex.name === item.name && (!item.size || ex.size === item.size)) return true;
+      return false;
+    });
+    if (match) {
+      merged.push({
+        _id: match._id,
+        name: item.name || match.name,
+        url: match.url,
+        mimeType: item.mimeType || match.mimeType || '',
+        size: item.size || match.size || 0,
+        uploadedAt: match.uploadedAt || item.uploadedAt || new Date()
+      });
+    }
+  }
+  return merged;
+}
+
+// GET todos los reportes (excluye base64 evidence.url en listados masivos salvo ?includeEvidence=true)
 router.get('/', async (req, res) => {
   try {
     let query;
@@ -243,7 +276,10 @@ router.get('/', async (req, res) => {
       query = applyReportFilters(req, { userId: req.user.userId });
     }
 
-    const reports = await Report.find(query).sort({ date: -1 });
+    const includeEvidence = req.query.includeEvidence === 'true';
+    const reportsQuery = Report.find(query).sort({ date: -1 });
+    if (!includeEvidence) reportsQuery.select('-evidence.url');
+    const reports = await reportsQuery;
 
     if (!isAnyAdmin(req)) {
       const sanitized = reports.map(r => sanitizeReportForRole(req, r));
@@ -253,6 +289,39 @@ router.get('/', async (req, res) => {
     res.json({ success: true, data: reports });
   } catch (error) {
     console.error('❌ Error obteniendo reportes:', error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// POST lote de evidencias bajo demanda para un conjunto de reportIds (respetando alcance por rol)
+router.post('/evidences-batch', async (req, res) => {
+  try {
+    const rawIds = Array.isArray(req.body?.reportIds) ? req.body.reportIds : [];
+    const reportIds = [...new Set(rawIds.map(id => String(id || '').trim()).filter(Boolean))].slice(0, 60);
+    if (reportIds.length === 0) {
+      return res.json({ success: true, data: {} });
+    }
+
+    const query = { reportId: { $in: reportIds } };
+    if (isOperationalAdmin(req)) {
+      const assignedCompanies = await getAssignedCompanyIds(req);
+      query.companyId = { $in: assignedCompanies };
+    } else if (isCliente(req)) {
+      query.companyId = req.user.companyId;
+      query.status = { $ne: 'Borrador' };
+    } else if (!isSuperAdmin(req)) {
+      query.userId = req.user.userId;
+    }
+
+    const docs = await Report.find(query).select('reportId evidence').lean();
+    const map = {};
+    docs.forEach(d => {
+      map[d.reportId] = Array.isArray(d.evidence) ? d.evidence : [];
+    });
+
+    res.json({ success: true, data: map });
+  } catch (error) {
+    console.error('❌ Error obteniendo lote de evidencias:', error);
     res.status(500).json({ success: false, message: error.message });
   }
 });
@@ -383,7 +452,10 @@ router.get('/user/:userId', async (req, res) => {
       filter.companyId = { $in: assignedCompanies };
     }
 
-    const reports = await Report.find(filter).sort({ date: -1 });
+    const includeEvidence = req.query.includeEvidence === 'true';
+    const userReportsQuery = Report.find(filter).sort({ date: -1 });
+    if (!includeEvidence) userReportsQuery.select('-evidence.url');
+    const reports = await userReportsQuery;
     const data = isAnyAdmin(req) ? reports : reports.map(r => sanitizeReportForRole(req, r));
     res.json({ success: true, data });
   } catch (error) {
@@ -406,7 +478,10 @@ router.get('/company/:companyId', async (req, res) => {
       }
     }
 
-    const reports = await Report.find({ companyId: req.params.companyId }).sort({ date: -1 });
+    const includeEvidence = req.query.includeEvidence === 'true';
+    const compReportsQuery = Report.find({ companyId: req.params.companyId }).sort({ date: -1 });
+    if (!includeEvidence) compReportsQuery.select('-evidence.url');
+    const reports = await compReportsQuery;
     res.json({ success: true, data: reports });
   } catch (error) {
     console.error('❌ Error obteniendo reportes de la compañía:', error);
@@ -512,7 +587,9 @@ router.post('/', async (req, res) => {
           const nextStatus = reportData.status || duplicateReport.status;
           const nextHours = Number(reportData.hours);
           const nextDesc = reportData.description !== undefined ? reportData.description : duplicateReport.description;
-          const nextEvidence = Array.isArray(reportData.evidence) ? reportData.evidence : duplicateReport.evidence;
+          const nextEvidence = Array.isArray(reportData.evidence)
+            ? mergeDeferredEvidence(reportData.evidence, duplicateReport.evidence)
+            : duplicateReport.evidence;
 
           // Validar límite de 24h diarias excluyendo las horas anteriores de este mismo borrador
           const otherDayReports = await Report.find({
@@ -587,7 +664,7 @@ router.post('/', async (req, res) => {
           if (reportData.title !== undefined) duplicateReport.title = reportData.title;
           if (reportData.ticket !== undefined) duplicateReport.ticket = reportData.ticket;
           if (reportData.rowId !== undefined) duplicateReport.rowId = reportData.rowId;
-          if (Array.isArray(reportData.evidence)) duplicateReport.evidence = reportData.evidence;
+          if (Array.isArray(reportData.evidence)) duplicateReport.evidence = nextEvidence;
           if (reportData.status) duplicateReport.status = reportData.status;
           duplicateReport.updatedAt = new Date();
 
@@ -1348,6 +1425,10 @@ router.put('/:id', async (req, res) => {
     } else if (updates.status === 'Aprobado') {
       updates.approvedBy = req.user.userId || 'admin';
       updates.approvedAt = new Date();
+    }
+
+    if (Array.isArray(updates.evidence)) {
+      updates.evidence = mergeDeferredEvidence(updates.evidence, existingReport.evidence);
     }
 
     updates.updatedAt = new Date();

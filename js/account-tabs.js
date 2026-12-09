@@ -11,6 +11,7 @@ window.AccountWorkspace = (function() {
     let currentTargetUser = null;
     let currentTargetExpediente = null;
     let isAdminView = false;
+    let isOperationalAdminView = false;
     let isReadOnlyMode = false;
     let isNewCompanyMode = false;
     let isClientUserAccountMode = false;
@@ -179,7 +180,9 @@ window.AccountWorkspace = (function() {
         const session = JSON.parse(localStorage.getItem('arvic_current_session') || '{}');
         const loggedUser = session.user || {};
         isAdminView = loggedUser.role === 'admin';
-        isReadOnlyMode = !!options.isReadOnlyData;
+        const isPMViewingOther = loggedUser.role === 'admin_operativo' && Boolean(targetUserId) && String(targetUserId) !== String(loggedUser.userId || loggedUser.id || '');
+        isOperationalAdminView = isPMViewingOther;
+        isReadOnlyMode = !!options.isReadOnlyData || isPMViewingOther;
         isNewCompanyMode = !!options.isNewCompany;
         isClientUserAccountMode = false;
         loadedAdminPassword = '';
@@ -204,7 +207,9 @@ window.AccountWorkspace = (function() {
             ? (targetUserId || loggedUser.companyId || loggedUser.userId)
             : (targetUserId || loggedUser.userId || loggedUser.id);
 
-        activeTab = (initialTab === 'expediente' || initialTab === 'expedientes') ? 'expedientes' : 'datos';
+        activeTab = isOperationalAdminView
+            ? 'expedientes'
+            : ((initialTab === 'expediente' || initialTab === 'expedientes') ? 'expedientes' : 'datos');
 
         // Cargar datos del usuario o empresa
         try {
@@ -217,6 +222,14 @@ window.AccountWorkspace = (function() {
                 } else {
                     currentTargetUser = { name: 'Empresa Cliente', companyId: currentTargetUserId };
                 }
+            } else if (isOperationalAdminView) {
+                // Project Manager viendo Expediente Digital de un consultor (sin bóveda de contraseña ni datos fiscales/bancarios)
+                const users = (window.PortalDB && typeof window.PortalDB.getUsers === 'function')
+                    ? (await window.PortalDB.getUsers() || {})
+                    : {};
+                currentTargetUser = users[currentTargetUserId]
+                    || Object.values(users).find(u => (u.id === currentTargetUserId || u.userId === currentTargetUserId))
+                    || { userId: currentTargetUserId, name: 'Consultor', role: 'consultor' };
             } else if (isAdminView) {
                 const users = (window.PortalDB && typeof window.PortalDB.getUsers === 'function')
                     ? (await window.PortalDB.getUsers() || {})
@@ -367,6 +380,8 @@ window.AccountWorkspace = (function() {
         let headerTitle = '';
         if (isNewCompanyMode) {
             headerTitle = `<i class="fa-solid fa-building-circle-arrow-right"></i> Registrar Nueva Empresa`;
+        } else if (isOperationalAdminView && targetUserId) {
+            headerTitle = `<i class="fa-solid fa-folder-open"></i> Expediente Digital del Consultor: ${u.name || 'Sin nombre'}`;
         } else if (isAdminView && targetUserId) {
             if (isClient) {
                 headerTitle = `<i class="fa-solid fa-building"></i> Expediente de la Empresa: ${u.name || u.companyName || u.razonSocial || 'Empresa Cliente'}`;
@@ -406,7 +421,13 @@ window.AccountWorkspace = (function() {
         }
 
         let backButtonHtml = '';
-        if (isAdminView) {
+        if (isOperationalAdminView && targetUserId) {
+            backButtonHtml = `
+                <button class="btn btn-secondary" style="padding: 6px 14px; font-size: 0.84rem; background:rgba(255,255,255,0.15); color:white; border:1px solid rgba(255,255,255,0.3);" onclick="showSection('consultores')">
+                    <i class="fa-solid fa-arrow-left"></i> Volver a Consultores
+                </button>
+            `;
+        } else if (isAdminView) {
             if (isClient || isNewCompanyMode || isClientUserAccountMode) {
                 backButtonHtml = `
                     <button class="btn btn-secondary" style="padding: 6px 14px; font-size: 0.84rem; background:rgba(255,255,255,0.15); color:white; border:1px solid rgba(255,255,255,0.3);" onclick="showSection('empresas')">
@@ -450,7 +471,7 @@ window.AccountWorkspace = (function() {
                 </div>
 
                 <!-- Hub Tabs Navigation -->
-                ${!options.hideInternalTabs ? `
+                ${!options.hideInternalTabs && !isOperationalAdminView ? `
                 <div class="account-hub-tabs">
                     <button class="account-hub-tab-btn ${activeTab === 'datos' ? 'active' : ''}" data-tab="datos" onclick="window.AccountWorkspace.switchTab('datos', '${containerId}')">
                         <i class="fa-solid ${isClient ? 'fa-building-circle-check' : 'fa-user-pen'}"></i> ${isClient ? (isNewCompanyMode ? 'Datos y Fiscales SAT' : 'Datos de Empresa') : 'Datos'}
@@ -465,7 +486,7 @@ window.AccountWorkspace = (function() {
                 ` : ''}
 
                 <!-- TAB PANEL 1: DATOS -->
-                <div id="tab-panel-datos" data-tab="datos" class="account-hub-panel ${activeTab === 'datos' ? 'active' : ''}">
+                <div id="tab-panel-datos" data-tab="datos" class="account-hub-panel ${!isOperationalAdminView && activeTab === 'datos' ? 'active' : ''}" ${isOperationalAdminView ? 'style="display:none;"' : ''}>
                     
                     ${isReadOnlyMode ? `
                         <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; padding:10px 14px; margin-bottom:18px; color:#1e40af; font-size:0.86rem; display:flex; align-items:center; gap:8px;">
@@ -956,17 +977,19 @@ window.AccountWorkspace = (function() {
                     </div>
 
                     <div class="expediente-doc-actions">
-                        <input type="file" id="file_doc_${doc.documentType}" style="display:none;" onchange="window.AccountWorkspace.uploadDocument('${doc.documentType}', event)">
-                        
-                        <button type="button" class="doc-action-btn primary" onclick="document.getElementById('file_doc_${doc.documentType}').click()">
-                            <i class="fa-solid fa-arrow-up-from-bracket"></i> ${hasFile ? 'Reemplazar' : 'Subir'}
-                        </button>
+                        ${!isOperationalAdminView ? `
+                            <input type="file" id="file_doc_${doc.documentType}" style="display:none;" onchange="window.AccountWorkspace.uploadDocument('${doc.documentType}', event)">
+                            
+                            <button type="button" class="doc-action-btn primary" onclick="document.getElementById('file_doc_${doc.documentType}').click()">
+                                <i class="fa-solid fa-arrow-up-from-bracket"></i> ${hasFile ? 'Reemplazar' : 'Subir'}
+                            </button>
+                        ` : ''}
 
                         ${hasFile ? `
                             <button type="button" class="doc-action-btn" onclick="window.AccountWorkspace.previewDocument('${doc.docId || doc.documentType}')" title="Ver Documento">
                                 <i class="fa-solid fa-eye"></i> Ver
                             </button>
-                        ` : ''}
+                        ` : (isOperationalAdminView ? `<span style="font-size:0.78rem; color:#94a3b8; font-style:italic;">Sin archivo cargado</span>` : '')}
 
                         ${isAdminView ? `
                             <button type="button" class="doc-action-btn" style="background:#e0f2fe; color:#0369a1;" onclick="window.AccountWorkspace.adminReviewDoc('${doc.docId}', '${doc.documentTitle}', '${doc.documentType}')" title="Aprobar / Fijar Vigencia">
@@ -1510,7 +1533,9 @@ window.AccountWorkspace = (function() {
                 if (!isSilent) {
                     window.NotificationUtils?.success?.(shouldUpdatePassword ? 'Datos y contraseña actualizados exitosamente' : 'Datos guardados exitosamente');
                 }
-                if (isAdminView && typeof loadAllData === 'function') {
+                if (isAdminView && typeof window.refreshUsersUI === 'function') {
+                    window.refreshUsersUI({ upsertUser: result.data });
+                } else if (isAdminView && typeof loadAllData === 'function') {
                     loadAllData();
                 }
             } else {

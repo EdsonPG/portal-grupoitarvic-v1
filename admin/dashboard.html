@@ -9,16 +9,16 @@
     <title>Panel Administrador - Grupo It Arvic</title>
     <script src="../js/consoleGuard.js?v=1"></script>
     <link rel="stylesheet" href="../css/shared.css?v=69">
-    <link rel="stylesheet" href="../css/admin.css?v=75">
+    <link rel="stylesheet" href="../css/admin.css?v=77">
     <link rel="stylesheet" href="../css/arvic-pdf-styles.css?v=65">
     <link rel="stylesheet" href="../css/notifications.css?v=70">
     <link rel="stylesheet" href="../css/activity-report.css?v=65">
     <link rel="stylesheet" href="../css/account-tabs.css?v=43">
     <link rel="stylesheet" href="../css/billing.css?v=49">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
+    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
    
 </head>
 <body class="admin-layout portal-loading-active">
@@ -1745,6 +1745,82 @@
                         </div>
                     </div>
 
+                    <!-- Tabla de Reportes Validados por Project Manager (En Espera de Aprobación Final del Super Admin) -->
+                    <div id="reportes-validados-section" class="content-section">
+                        <div class="section-header">
+                            <h2 class="section-title"><i class="fa-solid fa-clipboard-check" style="color:#4f46e5;"></i> Reportes Validados (En Revisión del Super Admin)</h2>
+                        </div>
+
+                        <div style="margin-bottom:16px; padding:12px 16px; border-radius:10px; background:linear-gradient(135deg, #eef2ff 0%, #f8fafc 100%); border:1px solid #c7d2fe; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px;">
+                            <div style="display:flex; align-items:flex-start; gap:10px; color:#312e81; font-size:0.86rem; line-height:1.45;">
+                                <i class="fa-solid fa-hourglass-half" style="color:#4f46e5; margin-top:3px; font-size:1rem;"></i>
+                                <div>
+                                    <strong>Validación de 1.ª revisión completada:</strong> Estos reportes ya fueron validados por Project Manager y están en espera de <strong>Aprobación Final por el Super Administrador</strong>. En cuanto sean aprobados, pasarán automáticamente a <strong>Reportes Aprobados</strong>.
+                                </div>
+                            </div>
+                            <div style="display:flex; gap:10px; flex-wrap:wrap;">
+                                <span style="background:#ffffff; border:1px solid #c7d2fe; color:#3730a3; padding:5px 12px; border-radius:999px; font-size:0.82rem; font-weight:700;">
+                                    <i class="fa-solid fa-clipboard-check"></i> <span id="pmValidatedCountBadge">0</span> reportes
+                                </span>
+                                <span style="background:#ffffff; border:1px solid #c7d2fe; color:#0369a1; padding:5px 12px; border-radius:999px; font-size:0.82rem; font-weight:700;">
+                                    <i class="fa-solid fa-clock"></i> <span id="pmValidatedHoursBadge">0.0</span> hrs validadas
+                                </span>
+                            </div>
+                        </div>
+
+                        <div class="reports-category-filters">
+                            <div class="filter-buttons-group">
+                                <button class="category-filter-btn active" data-validated-category="all" onclick="filterValidatedReportsByCategory('all')">
+                                    <span class="filter-icon"><i class="fa-solid fa-chart-pie"></i></span>
+                                    <span class="filter-text">Todos</span>
+                                    <span class="filter-count" id="validatedFilterCountAll">0</span>
+                                </button>
+                                <button class="category-filter-btn" data-validated-category="soporte" onclick="filterValidatedReportsByCategory('soporte')">
+                                    <span class="filter-icon"><i class="fa-solid fa-headset"></i></span>
+                                    <span class="filter-text">Soporte</span>
+                                    <span class="filter-count" id="validatedFilterCountSoporte">0</span>
+                                </button>
+                                <button class="category-filter-btn" data-validated-category="proyecto" onclick="filterValidatedReportsByCategory('proyecto')">
+                                    <span class="filter-icon"><i class="fa-solid fa-folder-open"></i></span>
+                                    <span class="filter-text">Proyecto</span>
+                                    <span class="filter-count" id="validatedFilterCountProyecto">0</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="crud-toolbar" style="margin-bottom:12px;">
+                            <div class="search-box">
+                                <i class="fa-solid fa-search"></i>
+                                <input type="text" id="searchValidatedReports" placeholder="Buscar por consultor, cliente, ticket o descripción..." oninput="filterValidatedReportsSearch()">
+                            </div>
+                        </div>
+
+                        <div class="admin-ts-table-container">
+                            <table class="crud-table compact-reports-table" id="validatedReportsTable">
+                                <thead>
+                                    <tr>
+                                        <th>Consultor</th>
+                                        <th>Cliente</th>
+                                        <th>Soporte / Proyecto</th>
+                                        <th>Módulo</th>
+                                        <th>Descripción</th>
+                                        <th style="text-align:center;">Horas</th>
+                                        <th style="text-align:center;">Fecha</th>
+                                        <th style="text-align:center;">Estado de Revisión</th>
+                                        <th style="text-align:center;">Detalle</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="validatedReportsTableBody">
+                                    <tr>
+                                        <td colspan="9" class="empty-cell">
+                                            <i class="fa-solid fa-clipboard-check"></i> No hay reportes validados en espera del Super Administrador
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
                     <!-- Tabla de Reportes Aprobados -->
                     <div id="reportes-aprobados-section" class="content-section">
                         <div class="section-header">
@@ -3023,25 +3099,25 @@
         </div>
     </div>
 
-    <script src="../js/databaseMongoDB.js?v=64"></script>
+    <script src="../js/databaseMongoDB.js?v=68"></script>
     <script src="../js/modules/toastSystem.js?v=35"></script>
     <script src="../js/arvic-dialogs.js?v=2"></script>
-    <script src="../js/auth.js?v=56"></script>
+    <script src="../js/auth.js?v=58"></script>
     <script src="../js/utils.js?v=35"></script>
     <script src="../js/settings-menu.js?v=37"></script>
     <script src="../js/csf-parser.js?v=35"></script>
-    <script src="../js/account-tabs.js?v=46"></script>
+    <script src="../js/account-tabs.js?v=48"></script>
     <script src="../js/expedientes-matrix.js?v=35"></script>
     
     <!-- Scripts Módulo de Usuarios (Cargados secuencialmente) -->
     <script src="../js/modules/users/UserRepository.js?v=36"></script>
     <script src="../js/modules/users/UserValidator.js?v=36"></script>
     <script src="../js/modules/users/UserService.js?v=36"></script>
-    <script src="../js/modules/users/UserModal.js?v=38"></script>
-    <script src="../js/modules/users/index.js?v=37"></script>
+    <script src="../js/modules/users/UserModal.js?v=40"></script>
+    <script src="../js/modules/users/index.js?v=38"></script>
     <script src="../js/module-acronym-utils.js?v=37"></script>
     
-    <script src="admin.js?v=99"></script>
+    <script src="admin.js?v=106"></script>
     <script src="../js/modules/billingModule.js?v=54"></script>
 
 
@@ -3050,7 +3126,7 @@
     <script src="../js/modules/calendarModule.js?v=8"></script>
     <script src="../js/activity-report-generator.js?v=9"></script>
     <script src="../js/arvic-pdf-exporter.js?v=9"></script>
-    <script src="../js/chatWidget.js?v=55"></script>
+    <script src="../js/chatWidget.js?v=56"></script>
 
     <!-- Compatibilidad con funciones legadas (Contenedores Fantasma) -->
     <div style="display: none !important;" aria-hidden="true">

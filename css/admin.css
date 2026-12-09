@@ -9278,15 +9278,11 @@ body.dark-mode .hub-tab-btn.active {
 
 /* === MODO PROJECT MANAGER (Sin tarifas, sin facturación, sin secciones ni pestañas no disponibles) === */
 body.role-admin-operativo .sidebar-menu-item[data-hub="facturacion"],
-body.role-admin-operativo .hub-tab-btn[data-tab-id="consultores"],
 body.role-admin-operativo .hub-tab-btn[data-tab-id="empresas"],
-body.role-admin-operativo .hub-tab-btn[data-tab-id="modulos"],
 body.role-admin-operativo .hub-tab-btn[data-tab-id="tarifario"],
 body.role-admin-operativo .hub-tab-btn[data-tab-id="machotes"],
 body.role-admin-operativo .hub-tab-btn[data-tab-id="generar-reporte"],
 body.role-admin-operativo .hub-tab-btn[data-tab-id="historial-reportes"],
-body.role-admin-operativo .stat-card--consultores,
-body.role-admin-operativo .stat-card--modulos,
 body.role-admin-operativo .stat-card--facturable,
 body.role-admin-operativo .stat-card--margen,
 body.role-admin-operativo .stat-card--congeladas,
@@ -9308,7 +9304,8 @@ body.role-admin-operativo .super-admin-only {
     display: none !important;
 }
 
-body:not(.role-admin-operativo) .pm-required-star {
+body:not(.role-admin-operativo) .pm-required-star,
+body:not(.role-admin-operativo) .hub-tab-btn[data-tab-id="reportes-validados"] {
     display: none;
 }
 

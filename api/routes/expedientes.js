@@ -11,6 +11,7 @@ const Module = require('../models/Module');
 const { generateContractDoc, generateContractPdfBuffer, generateMachotePdfBuffer } = require('../utils/contractGenerator');
 const { createAndEmitNotification, notifyAdmins, notifyCompanyClients } = require('../utils/notificationService');
 const { sendContractPendingSignEmail, sendContractSignedNotificationToAdmin } = require('../utils/mailer');
+const { isOperationalAdmin } = require('../utils/roleScope');
 
 function isAdmin(req) {
   return req.user?.role === 'admin';
@@ -1191,7 +1192,15 @@ router.post('/firmar', async (req, res) => {
 router.get('/:entityType/:entityId', async (req, res) => {
   try {
     const { entityType, entityId } = req.params;
-    const canAccess = isAdmin(req) || req.user?.userId === entityId || req.user?.companyId === entityId;
+    let canAccess = isAdmin(req) || req.user?.userId === entityId || req.user?.companyId === entityId;
+
+    // Project Manager puede consultar en modo solo lectura el expediente digital de usuarios consultores
+    if (!canAccess && isOperationalAdmin(req) && entityType === 'consultor') {
+      const targetUser = await User.findOne({ userId: entityId }).select('role').lean();
+      if (targetUser && targetUser.role === 'consultor') {
+        canAccess = true;
+      }
+    }
 
     if (!canAccess) {
       return res.status(403).json({ success: false, message: 'Acceso denegado a este expediente' });

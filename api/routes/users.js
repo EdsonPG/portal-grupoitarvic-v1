@@ -38,6 +38,29 @@ const { decryptPassword } = require('../utils/passwordVault');
 const { isOperationalAdmin, getAssignedCompanyIds, getConsultorIdsForCompanies } = require('../utils/roleScope');
 const { getBaseUrl } = require('../utils/baseUrl');
 
+// Campos seguros de consultores visibles para Project Manager (sin password, bóveda, 2FA secret ni datos fiscales/bancarios)
+const PM_CONSULTOR_SELECT = 'userId name email phone role isActive isActivated twoFactorEnabled profilePhoto chatStatus createdAt updatedAt';
+const PM_PUBLIC_USER_SELECT = 'userId name role isActive isActivated profilePhoto chatStatus';
+
+function pickPMConsultorResponse(userDoc) {
+  const u = typeof userDoc?.toObject === 'function' ? userDoc.toObject() : (userDoc || {});
+  return {
+    _id: u._id,
+    userId: u.userId,
+    name: u.name,
+    email: u.email,
+    phone: u.phone || null,
+    role: u.role,
+    isActive: u.isActive !== false,
+    isActivated: u.isActivated !== false,
+    twoFactorEnabled: Boolean(u.twoFactorEnabled),
+    profilePhoto: u.profilePhoto || null,
+    chatStatus: u.chatStatus || 'online',
+    createdAt: u.createdAt,
+    updatedAt: u.updatedAt
+  };
+}
+
 function hashToken(token) {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
@@ -49,14 +72,16 @@ router.get('/', async (req, res) => {
     if (isAdmin(req)) {
       users = await User.find().select('-password');
     } else if (isOperationalAdmin(req)) {
-      users = await User.find({
-        isActive: { $ne: false },
-        $or: [
-          { userId: req.user.userId },
-          { role: 'consultor' },
-          { role: 'admin' }
-        ]
-      }).select('userId name role isActive isActivated profilePhoto chatStatus assignedCompanies');
+      const [selfUser, consultores, admins] = await Promise.all([
+        User.findOne({ userId: req.user.userId }).select('-password -passwordVault -twoFactorSecret -twoFactorTempSecret'),
+        User.find({ role: 'consultor' }).select(PM_CONSULTOR_SELECT),
+        User.find({ role: 'admin', isActive: { $ne: false } }).select(PM_PUBLIC_USER_SELECT)
+      ]);
+      const mergedMap = new Map();
+      if (selfUser) mergedMap.set(selfUser.userId, selfUser);
+      consultores.forEach(c => mergedMap.set(c.userId, c));
+      admins.forEach(a => { if (!mergedMap.has(a.userId)) mergedMap.set(a.userId, a); });
+      users = Array.from(mergedMap.values());
     } else {
       users = await User.find({ isActive: true }).select('userId name role isActive isActivated profilePhoto chatStatus companyId companyName');
     }
@@ -71,11 +96,22 @@ router.get('/', async (req, res) => {
 router.get('/role/:role', async (req, res) => {
   try {
     const { role } = req.params;
-    const query = { role };
-    if (!isAdmin(req)) {
-      query.isActive = true;
+    if (isAdmin(req)) {
+      const users = await User.find({ role }).select('-password');
+      return res.json({ success: true, data: users });
     }
-    const users = await User.find(query).select('-password');
+    if (isOperationalAdmin(req)) {
+      if (role === 'consultor') {
+        const users = await User.find({ role: 'consultor' }).select(PM_CONSULTOR_SELECT);
+        return res.json({ success: true, data: users });
+      }
+      if (role === 'admin') {
+        const users = await User.find({ role: 'admin', isActive: { $ne: false } }).select(PM_PUBLIC_USER_SELECT);
+        return res.json({ success: true, data: users });
+      }
+      return res.status(403).json({ success: false, message: 'Acceso denegado para consultar este rol' });
+    }
+    const users = await User.find({ role, isActive: true }).select(PM_PUBLIC_USER_SELECT);
     res.json({ success: true, data: users });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -134,14 +170,45 @@ router.get('/:id/admin-password', async (req, res) => {
 router.get('/:id', async (req, res) => {
   try {
     const canViewFullUser = isAdmin(req) || req.user.userId === req.params.id;
+    const isPM = isOperationalAdmin(req);
+
+    if (canViewFullUser) {
+      const user = await User.findOne({ userId: req.params.id }).select('-password');
+      if (!user) {
+        return res.status(404).json({ success: false, message: 'Usuario no encontrado' });
+      }
+      return res.json({ success: true, data: user });
+    }
+
     const user = await User.findOne({ userId: req.params.id })
-      .select(canViewFullUser ? '-password' : 'userId name role isActive isActivated profilePhoto chatStatus companyId companyName');
-    
+      .select(isPM ? PM_CONSULTOR_SELECT : 'userId name role isActive isActivated profilePhoto chatStatus companyId companyName');
+
     if (!user) {
       return res.status(404).json({ success: false, message: 'Usuario no encontrado' });
     }
 
-    if (!canViewFullUser && user.isActive === false) {
+    if (isPM) {
+      if (user.role === 'consultor') {
+        return res.json({ success: true, data: pickPMConsultorResponse(user) });
+      }
+      if (user.isActive === false) {
+        return res.status(404).json({ success: false, message: 'Usuario no encontrado' });
+      }
+      return res.json({
+        success: true,
+        data: {
+          userId: user.userId,
+          name: user.name,
+          role: user.role,
+          isActive: user.isActive,
+          isActivated: user.isActivated,
+          profilePhoto: user.profilePhoto,
+          chatStatus: user.chatStatus
+        }
+      });
+    }
+
+    if (user.isActive === false) {
       return res.status(404).json({ success: false, message: 'Usuario no encontrado' });
     }
     
@@ -151,15 +218,31 @@ router.get('/:id', async (req, res) => {
   }
 });
 
-// POST crear usuario (Admin)
+// POST crear usuario (Super Admin o Project Manager solo para consultores)
 router.post('/', async (req, res) => {
-  if (!isAdmin(req)) {
+  const isPM = isOperationalAdmin(req);
+  if (!isAdmin(req) && !isPM) {
     return res.status(403).json({ success: false, message: 'Acceso denegado: Se requiere rol de administrador' });
   }
 
   try {
     const userData = { ...req.body };
     console.log('📥 Datos recibidos para crear usuario:', redactUserPayload(userData));
+
+    // Candado estricto: Project Manager solo puede crear usuarios con rol consultor
+    if (isPM) {
+      const requestedRole = userData.role ? String(userData.role).trim() : 'consultor';
+      if (requestedRole !== 'consultor') {
+        return res.status(403).json({
+          success: false,
+          message: 'Acceso denegado: Como Project Manager solo puedes crear usuarios con rol Consultor'
+        });
+      }
+      userData.role = 'consultor';
+      userData.assignedCompanies = [];
+      delete userData.companyId;
+      delete userData.companyName;
+    }
     
     // Normalizar email
     if (!userData.email) {
@@ -204,8 +287,8 @@ router.post('/', async (req, res) => {
     });
 
     if (existingUser) {
-      // Si es un cliente y se está creando o reasignando para una empresa
-      if (existingUser.role === 'cliente' || userData.role === 'cliente') {
+      // Si es un cliente y se está creando o reasignando para una empresa (solo Super Admin)
+      if (!isPM && (existingUser.role === 'cliente' || userData.role === 'cliente')) {
         console.log(`🔄 Reasignando/actualizando usuario cliente existente (${existingUser.email}) a empresa ${userData.companyId}`);
         existingUser.role = 'cliente';
         existingUser.companyId = userData.companyId || existingUser.companyId;
@@ -322,9 +405,10 @@ router.post('/', async (req, res) => {
   }
 });
 
-// POST reenviar activación
+// POST reenviar activación (Super Admin, o Project Manager solo a consultores)
 router.post('/:id/resend-activation', async (req, res) => {
-  if (!isAdmin(req)) {
+  const isPM = isOperationalAdmin(req);
+  if (!isAdmin(req) && !isPM) {
     return res.status(403).json({ success: false, message: 'Acceso denegado: Se requiere rol de administrador' });
   }
 
@@ -332,6 +416,12 @@ router.post('/:id/resend-activation', async (req, res) => {
     const user = await User.findOne({ userId: req.params.id });
     if (!user) {
       return res.status(404).json({ success: false, message: 'Usuario no encontrado' });
+    }
+    if (isPM && user.role !== 'consultor') {
+      return res.status(403).json({
+        success: false,
+        message: 'Acceso denegado: Como Project Manager solo puedes gestionar usuarios consultores'
+      });
     }
 
     const rawToken = crypto.randomBytes(32).toString('hex');
@@ -490,24 +580,124 @@ router.put('/:id/account-info', async (req, res) => {
 
 // PUT actualizar usuario
 router.put('/:id', async (req, res) => {
-  // Solo admin puede modificar otros usuarios, los consultores solo pueden modificarse a sí mismos
-  if (!isAdmin(req) && req.user.userId !== req.params.id) {
+  const isPM = isOperationalAdmin(req);
+  const isSelf = req.user.userId === req.params.id;
+
+  // Solo Super Admin, Project Manager (solo consultores) o el propio usuario
+  if (!isAdmin(req) && !isPM && !isSelf) {
     return res.status(403).json({ success: false, message: 'Acceso denegado: No tienes permisos para modificar este usuario' });
   }
 
-  // Si no es admin, no permitir escalar privilegios o cambiar estado activo
-    if (!isAdmin(req)) {
-      if (req.body.password) {
-        return res.status(400).json({
+  // Flujo dedicado y estrictamente acotado para Project Manager editando consultores
+  if (isPM && !isSelf) {
+    try {
+      const mongoose = require('mongoose');
+      const query = {
+        $or: [
+          { userId: req.params.id },
+          ...(mongoose.isValidObjectId(req.params.id) ? [{ _id: req.params.id }] : [])
+        ]
+      };
+
+      const targetUser = await User.findOne(query);
+      if (!targetUser) {
+        return res.status(404).json({ success: false, message: 'Usuario no encontrado' });
+      }
+      if (targetUser.role !== 'consultor') {
+        return res.status(403).json({
           success: false,
-          message: 'Usa el flujo de cambio de contraseña para actualizar tu contraseña'
+          message: 'Acceso denegado: Como Project Manager solo puedes gestionar usuarios consultores'
         });
       }
-      delete req.body.role;
-      delete req.body.isActive;
-      delete req.body.password;
-      delete req.body.assignedCompanies;
+
+      if (req.body.role && String(req.body.role).trim() !== 'consultor') {
+        return res.status(403).json({
+          success: false,
+          message: 'Acceso denegado: No puedes cambiar el rol de un usuario consultor'
+        });
+      }
+
+      const { name, email, phone, isActive, password } = req.body;
+
+      if (name !== undefined) {
+        const cleanName = String(name).trim();
+        if (cleanName.length < 3) {
+          return res.status(400).json({ success: false, message: 'El nombre debe tener al menos 3 caracteres' });
+        }
+        targetUser.name = cleanName;
+      }
+
+      if (email !== undefined && String(email).trim() !== '') {
+        const normalizedEmail = String(email).trim().toLowerCase();
+        if (normalizedEmail !== targetUser.email) {
+          const duplicateEmail = await User.findOne({
+            email: normalizedEmail,
+            userId: { $ne: targetUser.userId }
+          });
+          if (duplicateEmail) {
+            return res.status(400).json({
+              success: false,
+              message: 'El correo electrónico ya está registrado en otra cuenta'
+            });
+          }
+          targetUser.email = normalizedEmail;
+        }
+      }
+
+      if (phone !== undefined) {
+        targetUser.phone = phone ? String(phone).trim() : null;
+      }
+
+      if (typeof isActive === 'boolean') {
+        targetUser.isActive = isActive;
+      }
+
+      if (password !== undefined && String(password).trim() !== '') {
+        const trimmedPwd = String(password).trim();
+        const passwordError = validatePasswordLength(trimmedPwd);
+        if (passwordError) {
+          return res.status(400).json({ success: false, message: passwordError });
+        }
+        targetUser.password = trimmedPwd;
+        if (targetUser.isActivated === false) {
+          targetUser.isActivated = true;
+          targetUser.activationToken = null;
+          targetUser.activationExpires = null;
+        }
+      }
+
+      targetUser.updatedAt = new Date();
+      await targetUser.save();
+
+      const safeResp = pickPMConsultorResponse(targetUser);
+      return res.json({
+        success: true,
+        message: 'Consultor actualizado exitosamente',
+        data: safeResp,
+        user: safeResp
+      });
+    } catch (error) {
+      console.error('❌ Error actualizando consultor (PM):', error);
+      return res.status(400).json({
+        success: false,
+        message: error.message || 'Error al actualizar consultor'
+      });
     }
+  }
+
+  // Si no es admin (es decir, autoedición de usuario no admin), no permitir escalar privilegios o cambiar estado activo
+  if (!isAdmin(req)) {
+    if (req.body.password) {
+      return res.status(400).json({
+        success: false,
+        message: 'Usa el flujo de cambio de contraseña para actualizar tu contraseña'
+      });
+    }
+    delete req.body.role;
+    delete req.body.isActive;
+    delete req.body.password;
+    delete req.body.assignedCompanies;
+  }
 
   try {
     const updates = req.body;
@@ -743,12 +933,13 @@ router.put('/:id/change-password', async (req, res) => {
   }
 });
 
-// POST restablecer 2FA (QR) de un usuario — solo Super Administrador
+// POST restablecer 2FA (QR) de un usuario — Super Administrador (cualquiera) o Project Manager (solo consultores)
 router.post('/:id/reset-2fa', async (req, res) => {
-  if (!isAdmin(req)) {
+  const isPM = isOperationalAdmin(req);
+  if (!isAdmin(req) && !isPM) {
     return res.status(403).json({
       success: false,
-      message: 'Acceso denegado: Solo el Super Administrador puede restablecer el 2FA'
+      message: 'Acceso denegado: No tienes permisos para restablecer el 2FA'
     });
   }
 
@@ -760,6 +951,19 @@ router.post('/:id/reset-2fa', async (req, res) => {
         ...(mongoose.isValidObjectId(req.params.id) ? [{ _id: req.params.id }] : [])
       ]
     };
+
+    if (isPM) {
+      const targetUser = await User.findOne(query).select('userId role');
+      if (!targetUser) {
+        return res.status(404).json({ success: false, message: 'Usuario no encontrado' });
+      }
+      if (targetUser.role !== 'consultor') {
+        return res.status(403).json({
+          success: false,
+          message: 'Acceso denegado: Como Project Manager solo puedes restablecer el 2FA de usuarios consultores'
+        });
+      }
+    }
 
     const user = await User.findOneAndUpdate(
       query,
@@ -776,13 +980,13 @@ router.post('/:id/reset-2fa', async (req, res) => {
         }
       },
       { new: true }
-    ).select('-password');
+    ).select(isPM ? PM_CONSULTOR_SELECT : '-password');
 
     if (!user) {
       return res.status(404).json({ success: false, message: 'Usuario no encontrado' });
     }
 
-    console.log('🔐 2FA (QR) restablecido por admin para:', user.userId);
+    console.log(`🔐 2FA (QR) restablecido por ${isPM ? 'PM' : 'admin'} para:`, user.userId);
     res.json({
       success: true,
       message: `Se restableció el 2FA de ${user.name}. En su próximo inicio de sesión en producción verá un nuevo código QR.`,

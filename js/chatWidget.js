@@ -55,29 +55,51 @@ class ChatWidget {
         this._pollingStatuses = false;
         setTimeout(() => this.initRealTime(), 800);
 
-        // Polling optimizado para Vercel Serverless (sin solapamientos y pausado si la pestaña está oculta)
+        // Polling optimizado para Vercel Serverless (sin solapamientos y pausado si la pestaña está oculta o sin sesión)
         const isProduction = window.location.hostname.includes('vercel.app') || window.location.hostname.includes('grupoitarvic.com');
-        setInterval(() => {
-            if (!document.hidden) this.loadUnreadCounts();
+        this._unreadInterval = setInterval(() => {
+            if (!document.hidden && this.hasValidSession()) this.loadUnreadCounts();
         }, isProduction ? 15000 : 30000);
         
         // Polling de conversación activa (solo cuando el panel está abierto)
-        setInterval(() => {
-            if (!document.hidden && this.isOpen && this.currentContextId) this.pollActiveChat();
+        this._activeChatInterval = setInterval(() => {
+            if (!document.hidden && this.isOpen && this.currentContextId && this.hasValidSession()) this.pollActiveChat();
         }, isProduction ? 4000 : 8000);
 
         // Polling de estados de usuario (solo cuando el panel está abierto)
-        setInterval(() => {
-            if (!document.hidden && this.isOpen) this.pollUserStatuses();
+        this._statusInterval = setInterval(() => {
+            if (!document.hidden && this.isOpen && this.hasValidSession()) this.pollUserStatuses();
         }, 20000);
 
         // Refrescar no leídos al volver a la pestaña
         document.addEventListener('visibilitychange', () => {
-            if (!document.hidden && localStorage.getItem('arvic_token')) {
+            if (!document.hidden && this.hasValidSession()) {
                 this.loadUnreadCounts();
                 if (this.isOpen && this.currentContextId) this.pollActiveChat();
             }
         });
+    }
+
+    hasValidSession() {
+        const token = localStorage.getItem('arvic_token') || sessionStorage.getItem('arvic_token');
+        return Boolean(token) && !window.AuthSys?._isRedirecting && !this._disconnected;
+    }
+
+    disconnect() {
+        this._disconnected = true;
+        if (this._unreadInterval) { clearInterval(this._unreadInterval); this._unreadInterval = null; }
+        if (this._activeChatInterval) { clearInterval(this._activeChatInterval); this._activeChatInterval = null; }
+        if (this._statusInterval) { clearInterval(this._statusInterval); this._statusInterval = null; }
+        if (this.wsFallbackTimer) { clearTimeout(this.wsFallbackTimer); this.wsFallbackTimer = null; }
+        this.closeSSE();
+        if (this.ws) {
+            try {
+                this.ws.onclose = null;
+                this.ws.onerror = null;
+                this.ws.close();
+            } catch (_) {}
+            this.ws = null;
+        }
     }
 
     initDOM() {
@@ -313,7 +335,7 @@ class ChatWidget {
     // SSE (Server-Sent Events) — FALLBACK
     // ========================================
     initSSE() {
-        if (this.sseConnected) return;
+        if (this.sseConnected || !this.hasValidSession()) return;
         console.log('📡 Iniciando conexión Server-Sent Events (SSE)...');
         const streamUrl = `${this.apiBase}/api/chat/stream`;
         this._connectSSE(streamUrl);
@@ -329,6 +351,7 @@ class ChatWidget {
     }
 
     async _connectSSE(url) {
+        if (!this.hasValidSession()) return;
         if (this.sseAbortController) {
             try { this.sseAbortController.abort(); } catch(e) {}
         }
@@ -348,9 +371,14 @@ class ChatWidget {
 
             if (!response.ok) {
                 console.warn('⚠️ SSE connection failed:', response.status);
+                // No reintentar si el token fue rechazado o la sesión ya se cerró
+                if (response.status === 401 || response.status === 403 || !this.hasValidSession()) {
+                    this.sseConnected = false;
+                    return;
+                }
                 if (!signal.aborted) {
                     setTimeout(() => {
-                        if (!signal.aborted) this._connectSSE(url);
+                        if (!signal.aborted && this.hasValidSession()) this._connectSSE(url);
                     }, 5000);
                 }
                 return;
@@ -418,10 +446,10 @@ class ChatWidget {
                 }
 
                 // Reconnect after stream ends
-                if (!signal.aborted) {
+                if (!signal.aborted && this.hasValidSession()) {
                     this.sseConnected = false;
                     setTimeout(() => {
-                        if (!signal.aborted) this._connectSSE(url);
+                        if (!signal.aborted && this.hasValidSession()) this._connectSSE(url);
                     }, 3000);
                 }
             };
@@ -429,11 +457,11 @@ class ChatWidget {
             processStream();
 
         } catch (err) {
-            if (!signal.aborted) {
+            if (!signal.aborted && this.hasValidSession()) {
                 console.warn('📡 SSE error, will retry:', err.message);
                 this.sseConnected = false;
                 setTimeout(() => {
-                    if (!signal.aborted) this._connectSSE(url);
+                    if (!signal.aborted && this.hasValidSession()) this._connectSSE(url);
                 }, 5000);
             }
         }
@@ -973,13 +1001,14 @@ class ChatWidget {
     // WEBSOCKET (Fallback for local dev)
     // ========================================
     initWebSocket() {
+        if (!this.hasValidSession()) return;
         const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
         let host = window.location.host;
         if (window.PortalDB && window.PortalDB.API_URL) {
             try { host = new URL(window.PortalDB.API_URL).host; } catch(e) {}
         }
 
-        const isVercel = window.location.hostname.includes('vercel.app');
+        const isVercel = window.location.hostname.includes('vercel.app') || window.location.hostname.includes('grupoitarvic.com');
         if (isVercel) {
             console.log('Modo Vercel: WebSockets desactivados (usando SSE).');
             return;
@@ -1032,12 +1061,16 @@ class ChatWidget {
             };
 
             this.ws.onclose = () => {
+                if (!this.hasValidSession()) return;
                 console.warn('❌ WebSocket cerrado. Conectando SSE como respaldo...');
                 this.initSSE();
-                setTimeout(() => this.initWebSocket(), 10000);
+                setTimeout(() => {
+                    if (this.hasValidSession()) this.initWebSocket();
+                }, 10000);
             };
 
             this.ws.onerror = (err) => {
+                if (!this.hasValidSession()) return;
                 console.warn('❌ WebSocket error:', err);
                 if (!this.sseConnected) {
                     console.log('🔌 WebSocket falló, iniciando SSE de inmediato...');

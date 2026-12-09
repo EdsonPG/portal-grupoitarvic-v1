@@ -93,8 +93,10 @@ window.initializeUserModule = function(database, notifier) {
                 await userService.delete(userId);
                 notifier.success('Usuario eliminado correctamente');
                 
-                // Recargar datos (compatibilidad con código legacy)
-                if (typeof window.loadAllData === 'function') {
+                // Actualizar tabla de usuarios al instante (sin recargar reportes pesados)
+                if (typeof window.refreshUsersUI === 'function') {
+                    window.refreshUsersUI({ removeUserId: userId });
+                } else if (typeof window.loadAllData === 'function') {
                     await window.loadAllData();
                 }
             } catch (error) {

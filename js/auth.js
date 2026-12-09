@@ -8,7 +8,7 @@ class AuthSystem {
         this.currentUser = null;
         this.sessionKey = 'arvic_current_session';
         this.lastActivityKey = 'arvic_last_activity';
-        this.INACTIVITY_LIMIT_MS = 5 * 60 * 1000; // 5 minutos exactos de inactividad
+        this.INACTIVITY_LIMIT_MS = 10 * 60 * 1000; // 10 minutos exactos de inactividad
         this.lastStorageUpdate = 0;
         this._isRedirecting = false;
         this._inactivityTimer = null;
@@ -125,6 +125,23 @@ class AuthSystem {
         if (this._isRedirecting) return;
         this._isRedirecting = true;
         console.warn('⚠️ Sesión expirada o cerrada por inactividad:', message);
+
+        // Cerrar sockets y timers activos de chat inmediatamente para evitar bucles 401
+        try {
+            if (window.chatWidget) {
+                if (typeof window.chatWidget.disconnect === 'function') {
+                    window.chatWidget.disconnect();
+                } else {
+                    if (typeof window.chatWidget.closeSSE === 'function') window.chatWidget.closeSSE();
+                    if (window.chatWidget.ws) {
+                        window.chatWidget.ws.onclose = null;
+                        window.chatWidget.ws.close();
+                        window.chatWidget.ws = null;
+                    }
+                }
+            }
+        } catch (_) {}
+
         this.clearSession();
 
         try {
@@ -167,15 +184,15 @@ class AuthSystem {
                 const session = JSON.parse(sessionData);
                 const nowMs = Date.now();
 
-                // 2. Verificar inactividad real (5 minutos). Si recargó antes de 5 min, la sesión SE MANTIENE.
+                // 2. Verificar inactividad real (10 minutos). Si recargó antes de 10 min, la sesión SE MANTIENE.
                 const lastActiveMs = this._getStoredLastActivity(session);
                 const msInactive = nowMs - lastActiveMs;
 
                 if (msInactive >= this.INACTIVITY_LIMIT_MS) {
-                    console.log('⏳ Sesión expirada tras 5 minutos de inactividad.');
+                    console.log('⏳ Sesión expirada tras 10 minutos de inactividad.');
                     this.clearSession();
                     try {
-                        localStorage.setItem('login_message', 'Tu sesión se cerró automáticamente por 5 minutos de inactividad.');
+                        localStorage.setItem('login_message', 'Tu sesión se cerró automáticamente por 10 minutos de inactividad.');
                         localStorage.setItem('login_message_type', 'error');
                     } catch (_) {}
                     if (!this.isOnLoginPage()) {
@@ -396,27 +413,40 @@ class AuthSystem {
             this._stopInactivityTimer();
             const token = localStorage.getItem('arvic_token') || sessionStorage.getItem('arvic_token');
 
+            // Cerrar sockets y timers activos de chat (WS / SSE) inmediatamente para no bloquear la navegación
+            try {
+                if (window.chatWidget) {
+                    if (typeof window.chatWidget.disconnect === 'function') {
+                        window.chatWidget.disconnect();
+                    } else {
+                        if (typeof window.chatWidget.closeSSE === 'function') window.chatWidget.closeSSE();
+                        if (window.chatWidget.ws) {
+                            window.chatWidget.ws.onclose = null;
+                            window.chatWidget.ws.close();
+                            window.chatWidget.ws = null;
+                        }
+                    }
+                }
+            } catch (_) {}
+
             if (this.currentUser) {
                 this.logActivity('logout', `Usuario ${this.currentUser.userId || this.currentUser.id} cerró sesión`);
                 
-                // Avisar al servidor que nos desconectamos (con timeout corto para no trabar el cierre)
+                // Avisar al servidor en segundo plano con keepalive (no bloquea el cierre de sesión)
                 try {
                     const apiBase = (window.PortalDB && window.PortalDB.API_URL) 
                         ? window.PortalDB.API_URL.replace(/\/api\/?$/, '') 
                         : '';
                     if (token) {
-                        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-                        const t = controller ? setTimeout(() => controller.abort(), 1500) : null;
-                        await fetch(`${apiBase}/api/chat/status`, {
+                        fetch(`${apiBase}/api/chat/status`, {
                             method: 'POST',
+                            keepalive: true,
                             headers: {
                                 'Content-Type': 'application/json',
                                 'Authorization': `Bearer ${token}`
                             },
-                            body: JSON.stringify({ status: 'offline' }),
-                            ...(controller ? { signal: controller.signal } : {})
-                        });
-                        if (t) clearTimeout(t);
+                            body: JSON.stringify({ status: 'offline' })
+                        }).catch(() => {});
                     }
                 } catch (err) {
                     console.warn('Aviso al notificar logout al chat:', err.message || err);
@@ -538,8 +568,9 @@ class AuthSystem {
             return;
         }
 
-        // En Vercel o en servidor (localhost:3000), la ruta del login es siempre "/"
-        let loginPath = '/' + (querySuffix || '');
+        // En Vercel o Express (localhost:3000) es "/"; en Live Server (puerto 5500) usar "/index.html" explícito
+        const isLiveServer = window.location.port === '5500' || window.location.port === '5501';
+        let loginPath = (isLiveServer ? '/index.html' : '/') + (querySuffix || '');
         
         // Fallback por si lo están abriendo directamente con doble clic en el archivo HTML local
         if (window.location.protocol === 'file:') {
@@ -719,11 +750,11 @@ class AuthSystem {
         };
     }
 
-    // === AUTO LOGOUT POR INACTIVIDAD (5 MINUTOS) ===
+    // === AUTO LOGOUT POR INACTIVIDAD (10 MINUTOS) ===
     startInactivityTimer() {
         if (this.isOnLoginPage() || !this.isAuthenticated()) return;
 
-        const INACTIVITY_TIME = this.INACTIVITY_LIMIT_MS; // 5 minutos (300,000 ms)
+        const INACTIVITY_TIME = this.INACTIVITY_LIMIT_MS; // 10 minutos (600,000 ms)
 
         const checkInactivity = () => {
             if (!this.isAuthenticated() || this._isRedirecting) return;
@@ -734,8 +765,8 @@ class AuthSystem {
             const elapsed = Date.now() - lastActiveMs;
 
             if (elapsed >= INACTIVITY_TIME) {
-                console.log('⏳ Inactividad de 5 minutos alcanzada. Cerrando sesión automáticamente.');
-                this.handleSessionExpired('Tu sesión se cerró automáticamente tras 5 minutos de inactividad.');
+                console.log('⏳ Inactividad de 10 minutos alcanzada. Cerrando sesión automáticamente.');
+                this.handleSessionExpired('Tu sesión se cerró automáticamente tras 10 minutos de inactividad.');
             } else {
                 // Reprogramar el timer exacto al tiempo restante
                 if (this._inactivityTimer) clearTimeout(this._inactivityTimer);

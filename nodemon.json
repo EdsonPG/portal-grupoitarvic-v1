@@ -1,0 +1,15 @@
+{
+  "watch": ["api"],
+  "ext": "js,json",
+  "ignore": [
+    "admin/**",
+    "consultor/**",
+    "cliente/**",
+    "js/**",
+    "css/**",
+    "docs/**",
+    "scratch/**",
+    "scripts/**",
+    "*.html"
+  ]
+}

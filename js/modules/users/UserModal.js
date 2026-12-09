@@ -30,6 +30,14 @@ window.UserModal = class UserModal {
     }
 
     /**
+     * Detecta si el usuario logueado es Project Manager (admin_operativo)
+     */
+    isProjectManagerSession() {
+        const u = window.AuthSys?.getCurrentUser?.();
+        return u?.role === 'admin_operativo';
+    }
+
+    /**
      * Abrir modal de edición de usuario
      * @param {string} userId - ID del usuario a editar
      */
@@ -42,6 +50,11 @@ window.UserModal = class UserModal {
             
             if (!user) {
                 this.notifier.error('Usuario no encontrado');
+                return;
+            }
+
+            if (this.isProjectManagerSession() && user.role !== 'consultor') {
+                this.notifier.error('Como Project Manager solo puedes gestionar usuarios consultores');
                 return;
             }
 
@@ -62,12 +75,13 @@ window.UserModal = class UserModal {
      * @param {Object} user - Datos del usuario
      */
     renderEditModal(user) {
+        const isPM = this.isProjectManagerSession();
         const modalHTML = `
             <div class="modal" id="editUserModal" style="display: flex;">
                 <div class="modal-content" style="max-width: 500px;">
                     <div class="modal-header">
                         <h2 class="modal-title">
-                            Editar Usuario          
+                            <i class="fa-solid ${isPM ? 'fa-user-pen' : 'fa-pen-to-square'}"></i> ${isPM ? 'Editar Consultor' : 'Editar Usuario'}
                         </h2>
                         <button class="close" onclick="window.userModule.closeEditModal()">&times;</button>
                     </div>
@@ -101,14 +115,41 @@ window.UserModal = class UserModal {
                             <!-- Email -->
                             <div class="form-group">
                                 <label for="editUserEmail">
-                                   Email
+                                   Email ${isPM ? '*' : ''}
                                 </label>
                                 <input type="email" 
                                        id="editUserEmail" 
                                        value="${user.email || ''}" 
-                                       placeholder="usuario@empresa.com">
+                                       placeholder="usuario@empresa.com"
+                                       ${isPM ? 'required' : ''}>
                             </div>
 
+                            ${isPM ? `
+                            <!-- Teléfono (PM) -->
+                            <div class="form-group">
+                                <label for="editUserPhone">Teléfono / Celular</label>
+                                <input type="tel"
+                                       id="editUserPhone"
+                                       value="${user.phone || ''}"
+                                       placeholder="Ej: 55 1234 5678">
+                            </div>
+
+                            <!-- Estado Activo/Inactivo (PM) -->
+                            <div class="form-group">
+                                <label for="editUserIsActive">Estado de la Cuenta</label>
+                                <select id="editUserIsActive">
+                                    <option value="true" ${user.isActive !== false ? 'selected' : ''}>Activo (Puede iniciar sesión y recibir asignaciones)</option>
+                                    <option value="false" ${user.isActive === false ? 'selected' : ''}>Inactivo (Acceso suspendido, historial preservado)</option>
+                                </select>
+                            </div>
+
+                            <!-- Rol fijo para Project Manager -->
+                            <div class="form-group">
+                                <label>Rol del Usuario</label>
+                                <input type="text" value="Consultor Profesional" disabled style="background: #eef2ff; color: #3730a3; font-weight: 600; cursor: not-allowed;">
+                                <input type="hidden" id="editUserRole" value="consultor">
+                            </div>
+                            ` : `
                             <!-- Rol -->
                             <div class="form-group">
                                 <label for="editUserRole">Rol del Usuario</label>
@@ -153,6 +194,7 @@ window.UserModal = class UserModal {
                                     Solo verá horas, tickets y timesheets de estas empresas (sin tarifas ni facturación).
                                 </small>
                             </div>
+                            `}
                             
                             <!-- Nueva Contraseña -->
                             <div class="form-group">
@@ -257,6 +299,7 @@ window.UserModal = class UserModal {
     async handleEditSubmit(userId) {
         try {
             console.log(`Enviando actualización de usuario ${userId}`);
+            const isPM = this.isProjectManagerSession();
 
             // Capturar datos del formulario
             const formData = {
@@ -272,8 +315,17 @@ window.UserModal = class UserModal {
                 email: formData.email || `${userId.toLowerCase()}@grupoitarvic.com`,
                 updatedAt: new Date().toISOString()
             };
-            
-            if (formData.role && userId !== 'admin') {
+
+            if (isPM) {
+                const phoneEl = document.getElementById('editUserPhone');
+                if (phoneEl) {
+                    updateData.phone = phoneEl.value.trim();
+                }
+                const activeEl = document.getElementById('editUserIsActive');
+                if (activeEl) {
+                    updateData.isActive = activeEl.value === 'true';
+                }
+            } else if (formData.role && userId !== 'admin') {
                 updateData.role = formData.role;
                 if (formData.role === 'cliente') {
                     const compSelect = document.getElementById('editUserCompany');
@@ -319,8 +371,10 @@ window.UserModal = class UserModal {
             // Cerrar modal
             this.closeEditModal();
 
-            // Recargar datos (compatibilidad con código legacy)
-            if (typeof window.loadAllData === 'function') {
+            // Actualizar tabla de usuarios al instante (sin esperar la recarga pesada de todo el portal)
+            if (typeof window.refreshUsersUI === 'function') {
+                window.refreshUsersUI({ upsertUser: result.user || { userId, ...updateData } });
+            } else if (typeof window.loadAllData === 'function') {
                 await window.loadAllData();
             }
 
@@ -417,8 +471,9 @@ window.UserModal = class UserModal {
      * Abrir modal de creación de nuevo usuario con ID auto-generado
      */
     openCreate(defaultData = {}) {
+        const isPM = this.isProjectManagerSession();
         const companies = window.PortalDB?.cache?.companies ? Object.values(window.PortalDB.cache.companies) : [];
-        const isClientRole = defaultData.role === 'cliente' || !!defaultData.companyId;
+        const isClientRole = !isPM && (defaultData.role === 'cliente' || !!defaultData.companyId);
         const selectedCompanyId = defaultData.companyId || '';
 
         const companiesOptions = companies.map(c => {
@@ -437,12 +492,16 @@ window.UserModal = class UserModal {
             `;
         }).join('') || '<small style="color:#64748b;">No hay empresas registradas aún.</small>';
 
+        const modalTitleText = isPM
+            ? 'Nuevo Consultor'
+            : (isClientRole ? 'Crear Usuario de Acceso para Empresa' : 'Nuevo Usuario');
+
         const modalHTML = `
             <div class="modal" id="createUserModal" style="display: flex;">
                 <div class="modal-content" style="max-width: 520px;">
                     <div class="modal-header">
                         <h2 class="modal-title">
-                            <i class="fa-solid fa-user-plus"></i> ${isClientRole ? 'Crear Usuario de Acceso para Empresa' : 'Nuevo Usuario'}
+                            <i class="fa-solid fa-user-plus"></i> ${modalTitleText}
                         </h2>
                         <button class="close" onclick="window.userModule.closeCreateModal()">&times;</button>
                     </div>
@@ -452,19 +511,37 @@ window.UserModal = class UserModal {
                             
                             <!-- Nombre Completo -->
                             <div class="form-group">
-                                <label for="createUserName">Nombre del Contacto / Usuario *</label>
-                                <input type="text" id="createUserName" value="${defaultData.name || ''}" placeholder="Ej: Lic. Carlos Mendoza" required>
+                                <label for="createUserName">${isPM ? 'Nombre Completo del Consultor *' : 'Nombre del Contacto / Usuario *'}</label>
+                                <input type="text" id="createUserName" value="${defaultData.name || ''}" placeholder="${isPM ? 'Ej: Juan Pérez García' : 'Ej: Lic. Carlos Mendoza'}" required>
                             </div>
                             
                             <!-- Email -->
                             <div class="form-group">
                                 <label for="createUserEmail">Correo Electrónico (Login) *</label>
-                                <input type="email" id="createUserEmail" value="${defaultData.email || ''}" placeholder="carlos.mendoza@empresa.com" required>
+                                <input type="email" id="createUserEmail" value="${defaultData.email || ''}" placeholder="${isPM ? 'consultor@empresa.com' : 'carlos.mendoza@empresa.com'}" required>
                                 <small style="color: #64748b; font-size: 0.82rem; margin-top: 4px; display: block;">
-                                    A este correo se enviará el enlace de activación con el que el cliente creará su contraseña de acceso.
+                                    A este correo se enviará el enlace de activación con el que el ${isPM ? 'consultor' : 'usuario'} creará su contraseña de acceso.
                                 </small>
                             </div>
 
+                            ${isPM ? `
+                            <!-- Teléfono opcional para Consultor (PM) -->
+                            <div class="form-group">
+                                <label for="createUserPhone">Teléfono / Celular (Opcional)</label>
+                                <input type="tel" id="createUserPhone" value="${defaultData.phone || ''}" placeholder="Ej: 55 1234 5678">
+                            </div>
+
+                            <!-- Rol bloqueado exclusivamente a Consultor para Project Manager -->
+                            <div class="form-group">
+                                <label>Rol Asignado</label>
+                                <div style="display:flex; align-items:center; gap:8px; padding:10px 12px; border-radius:8px; background:#eef2ff; border:1px solid #c7d2fe; color:#3730a3; font-size:0.88rem; font-weight:600;">
+                                    <i class="fa-solid fa-user-tie"></i>
+                                    <span>Consultor Profesional</span>
+                                    <span style="margin-left:auto; font-size:0.74rem; color:#4f46e5; font-weight:500;">Sincronizado con Super Admin</span>
+                                </div>
+                                <input type="hidden" id="createUserRole" value="consultor">
+                            </div>
+                            ` : `
                             <!-- Rol -->
                             <div class="form-group" ${isClientRole ? 'style="display:none;"' : ''}>
                                 <label for="createUserRole">Rol del Usuario *</label>
@@ -496,6 +573,7 @@ window.UserModal = class UserModal {
                                     <i class="fa-solid fa-shield-halved" style="color:#4f46e5;"></i> Este Project Manager gestionará asignaciones, soportes, proyectos, timesheets y permisos de estas empresas sin ver tarifas ni facturación. Sus validaciones pasarán al Super Administrador para aprobación final.
                                 </small>
                             </div>
+                            `}
 
 
                             <!-- Checkbox de Activación -->
@@ -584,9 +662,11 @@ window.UserModal = class UserModal {
 
     async handleCreateSubmit(e) {
         e.preventDefault();
+        const isPM = this.isProjectManagerSession();
         const name = document.getElementById('createUserName').value.trim();
         const email = document.getElementById('createUserEmail').value.trim();
-        const role = document.getElementById('createUserRole').value;
+        const phone = document.getElementById('createUserPhone')?.value?.trim() || '';
+        const role = isPM ? 'consultor' : document.getElementById('createUserRole').value;
         const sendActivation = document.getElementById('createSendActivation').checked;
         const manualPwd = document.getElementById('createManualPassword')?.value.trim();
 
@@ -601,8 +681,11 @@ window.UserModal = class UserModal {
                 role,
                 sendActivationEmail: sendActivation
             };
+            if (phone) {
+                payload.phone = phone;
+            }
 
-            if (role === 'cliente') {
+            if (!isPM && role === 'cliente') {
                 const compSelect = document.getElementById('createUserCompany');
                 if (!compSelect || !compSelect.value) {
                     throw new Error('Debe seleccionar una empresa para el usuario cliente');
@@ -611,7 +694,7 @@ window.UserModal = class UserModal {
                 const companies = window.PortalDB?.cache?.companies ? Object.values(window.PortalDB.cache.companies) : [];
                 const compObj = companies.find(c => (c.companyId || c.id) === compSelect.value);
                 payload.companyName = compObj ? compObj.name : compSelect.value;
-            } else if (role === 'admin_operativo') {
+            } else if (!isPM && role === 'admin_operativo') {
                 const selectedOpCompanies = Array.from(document.querySelectorAll('#createAssignedCompaniesList .create-op-company-cb:checked')).map(cb => cb.value);
                 if (selectedOpCompanies.length === 0) {
                     throw new Error('Debe seleccionar al menos una empresa para el Administrador Operativo');
@@ -626,13 +709,15 @@ window.UserModal = class UserModal {
             const res = await this.userService.create(payload);
 
             this.notifier.success(sendActivation 
-                ? `¡Usuario ${name} registrado! Se ha enviado el correo de activación a ${email}.`
-                : `¡Usuario ${name} creado con éxito!`
+                ? `¡${isPM ? 'Consultor' : 'Usuario'} ${name} registrado! Se ha enviado el correo de activación a ${email}.`
+                : `¡${isPM ? 'Consultor' : 'Usuario'} ${name} creado con éxito!`
             );
 
             this.closeCreateModal();
 
-            if (typeof window.loadAllData === 'function') {
+            if (typeof window.refreshUsersUI === 'function') {
+                window.refreshUsersUI({ upsertUser: res.user });
+            } else if (typeof window.loadAllData === 'function') {
                 await window.loadAllData();
             } else if (typeof window.renderConsultoresTable === 'function') {
                 await window.renderConsultoresTable();

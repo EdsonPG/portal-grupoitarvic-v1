@@ -455,28 +455,32 @@ app.get('/api/all-data/admin', authenticateToken, async (req, res) => {
         projectAssignments,
         taskAssignments,
         reports,
-        users,
+        selfUser,
+        consultorUsers,
+        adminUsers,
         projects,
         supports,
         modules
       ] = await Promise.all([
-        Company.find(companyFilter),
-        Assignment.find(companyFilter).select('-tarifaConsultor -tarifaCliente'),
-        ProjectAssignment.find(companyFilter).select('-tarifaConsultor -tarifaCliente'),
-        TaskAssignment.find(companyFilter).select('-tarifaConsultor -tarifaCliente'),
-        Report.find(companyFilter).sort({ createdAt: -1 }),
-        // Project Manager puede ver todos los consultores activos (solo nombre/ID, sin datos sensibles ni tarifas) + Super Admins + su propio perfil
-        User.find({
-          $or: [
-            { userId: req.user.userId },
-            { role: 'consultor', isActive: { $ne: false } },
-            { role: 'admin', isActive: { $ne: false } }
-          ]
-        }).select('userId name role isActive isActivated profilePhoto chatStatus assignedCompanies'),
-        Project.find(),
-        Support.find(),
-        Module.find()
+        Company.find(companyFilter).lean(),
+        Assignment.find(companyFilter).select('-tarifaConsultor -tarifaCliente').lean(),
+        ProjectAssignment.find(companyFilter).select('-tarifaConsultor -tarifaCliente').lean(),
+        TaskAssignment.find(companyFilter).select('-tarifaConsultor -tarifaCliente').lean(),
+        Report.find(companyFilter).select('-evidence.url').sort({ createdAt: -1 }).lean(),
+        // Project Manager ve su propio perfil, todos los consultores (activos e inactivos, campos operativos sin tarifas/RFC/CLABE) y Super Admins básicos para chat
+        User.findOne({ userId: req.user.userId }).select('-password -passwordVault -twoFactorSecret -twoFactorTempSecret').lean(),
+        User.find({ role: 'consultor' }).select('userId name email phone role isActive isActivated twoFactorEnabled profilePhoto chatStatus createdAt updatedAt').lean(),
+        User.find({ role: 'admin', isActive: { $ne: false } }).select('userId name role isActive isActivated profilePhoto chatStatus').lean(),
+        Project.find().lean(),
+        Support.find().lean(),
+        Module.find().lean()
       ]);
+
+      const mergedUsersMap = new Map();
+      if (selfUser) mergedUsersMap.set(selfUser.userId, selfUser);
+      consultorUsers.forEach(c => mergedUsersMap.set(c.userId, c));
+      adminUsers.forEach(a => { if (!mergedUsersMap.has(a.userId)) mergedUsersMap.set(a.userId, a); });
+      const users = Array.from(mergedUsersMap.values());
 
       return res.json({
         success: true,
@@ -507,16 +511,16 @@ app.get('/api/all-data/admin', authenticateToken, async (req, res) => {
       taskAssignments,
       tarifario
     ] = await Promise.all([
-      User.find().select('-password'),
-      Company.find(),
-      Project.find(),
-      Assignment.find(),
-      Support.find(),
-      Module.find(),
-      Report.find().sort({ createdAt: -1 }),
-      ProjectAssignment.find(),
-      TaskAssignment.find(),
-      Tarifario.find()
+      User.find().select('-password').lean(),
+      Company.find().lean(),
+      Project.find().lean(),
+      Assignment.find().lean(),
+      Support.find().lean(),
+      Module.find().lean(),
+      Report.find().select('-evidence.url').sort({ createdAt: -1 }).lean(),
+      ProjectAssignment.find().lean(),
+      TaskAssignment.find().lean(),
+      Tarifario.find().lean()
     ]);
 
     res.json({
@@ -563,10 +567,10 @@ app.get('/api/all-data/consultor', authenticateToken, async (req, res) => {
       taskAssignments,
       reports
     ] = await Promise.all([
-      Assignment.find({ userId: userId, isActive: { $ne: false } }).select('-tarifaConsultor -tarifaCliente'),
-      ProjectAssignment.find({ $or: [{ consultorId: userId }, { userId: userId }], isActive: { $ne: false } }).select('-tarifaConsultor -tarifaCliente'),
-      TaskAssignment.find({ $or: [{ consultorId: userId }, { userId: userId }], isActive: { $ne: false } }).select('-tarifaConsultor -tarifaCliente'),
-      Report.find({ userId: userId }).sort({ date: -1 })
+      Assignment.find({ userId: userId, isActive: { $ne: false } }).select('-tarifaConsultor -tarifaCliente').lean(),
+      ProjectAssignment.find({ $or: [{ consultorId: userId }, { userId: userId }], isActive: { $ne: false } }).select('-tarifaConsultor -tarifaCliente').lean(),
+      TaskAssignment.find({ $or: [{ consultorId: userId }, { userId: userId }], isActive: { $ne: false } }).select('-tarifaConsultor -tarifaCliente').lean(),
+      Report.find({ userId: userId }).select('-evidence.url').sort({ date: -1 }).lean()
     ]);
 
     const companyIds = [...new Set([
@@ -591,10 +595,10 @@ app.get('/api/all-data/consultor', authenticateToken, async (req, res) => {
       modules,
       projects
     ] = await Promise.all([
-      Company.find({ companyId: { $in: companyIds } }),
-      Support.find({ supportId: { $in: supportIds } }).select('-maxHours'),
-      Module.find({ moduleId: { $in: moduleIds } }),
-      Project.find({ projectId: { $in: projectIds } }).select('-maxHours')
+      Company.find({ companyId: { $in: companyIds } }).lean(),
+      Support.find({ supportId: { $in: supportIds } }).select('-maxHours').lean(),
+      Module.find({ moduleId: { $in: moduleIds } }).lean(),
+      Project.find({ projectId: { $in: projectIds } }).select('-maxHours').lean()
     ]);
 
     res.json({
@@ -624,7 +628,7 @@ app.get('/api/all-data/cliente', authenticateToken, async (req, res) => {
 
     let companyId = req.user.companyId;
     if (!companyId) {
-      const u = await User.findOne({ userId: req.user.userId }).select('companyId');
+      const u = await User.findOne({ userId: req.user.userId }).select('companyId').lean();
       companyId = u?.companyId;
     }
     if (!companyId) {
@@ -651,13 +655,13 @@ app.get('/api/all-data/cliente', authenticateToken, async (req, res) => {
       tarifarios,
       expedientesDocs
     ] = await Promise.all([
-      Company.findOne({ companyId }),
-      Assignment.find({ companyId, isActive: { $ne: false } }).select('-tarifaConsultor -userId'),
-      ProjectAssignment.find({ companyId, isActive: { $ne: false } }).select('-tarifaConsultor -consultorId -userId'),
-      TaskAssignment.find({ companyId, isActive: { $ne: false } }).select('-tarifaConsultor -consultorId -userId'),
-      Report.find({ companyId, status: { $ne: 'Borrador' } }).sort({ date: -1 }).select('-userId'),
-      Tarifario.find({ companyId, isActive: { $ne: false } }).select('-costoConsultor -margen -margenPorcentaje -consultorId -consultorNombre'),
-      Expediente.find({ entityType: 'cliente', entityId: companyId }).sort({ uploadedAt: -1 })
+      Company.findOne({ companyId }).lean(),
+      Assignment.find({ companyId, isActive: { $ne: false } }).select('-tarifaConsultor -userId').lean(),
+      ProjectAssignment.find({ companyId, isActive: { $ne: false } }).select('-tarifaConsultor -consultorId -userId').lean(),
+      TaskAssignment.find({ companyId, isActive: { $ne: false } }).select('-tarifaConsultor -consultorId -userId').lean(),
+      Report.find({ companyId, status: { $ne: 'Borrador' } }).select('-evidence.url -userId').sort({ date: -1 }).lean(),
+      Tarifario.find({ companyId, isActive: { $ne: false } }).select('-costoConsultor -margen -margenPorcentaje -consultorId -consultorNombre').lean(),
+      Expediente.find({ entityType: 'cliente', entityId: companyId }).sort({ uploadedAt: -1 }).lean()
     ]);
 
     const supportIds = [...new Set([
@@ -677,9 +681,9 @@ app.get('/api/all-data/cliente', authenticateToken, async (req, res) => {
       projects,
       projectDocs
     ] = await Promise.all([
-      Support.find({ supportId: { $in: supportIds } }),
-      Module.find({ moduleId: { $in: moduleIds } }),
-      Project.find({ projectId: { $in: projectIds } }),
+      Support.find({ supportId: { $in: supportIds } }).lean(),
+      Module.find({ moduleId: { $in: moduleIds } }).lean(),
+      Project.find({ projectId: { $in: projectIds } }).lean(),
       Expediente.find({
         entityType: 'proyecto',
         $or: [
@@ -687,7 +691,7 @@ app.get('/api/all-data/cliente', authenticateToken, async (req, res) => {
           { entityId: { $in: projectIds } },
           { companyId }
         ]
-      }).select('-fileData').sort({ uploadedAt: -1 })
+      }).select('-fileData').sort({ uploadedAt: -1 }).lean()
     ]);
 
     res.json({

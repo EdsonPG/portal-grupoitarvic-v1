@@ -10,10 +10,11 @@ class PortalDatabase {
         const isDevelopment = window.location.hostname === 'localhost' || 
                              window.location.hostname === '127.0.0.1';
         
-        // URL del API según el entorno
-        this.API_URL = isDevelopment 
+        // URL del API según el entorno (mismo origen en producción o en Express :3000; fallback a localhost:3000 solo para Live Server :5500)
+        const isLiveServer = isDevelopment && window.location.port !== '3000' && window.location.port !== '';
+        this.API_URL = isLiveServer
             ? 'http://localhost:3000/api'
-            : `${window.location.origin}/api`; // Producción: usa el mismo dominio
+            : `${window.location.origin}/api`;
         
         this.token = localStorage.getItem('arvic_token') || null;
         this.prefix = 'arvic_';
@@ -48,6 +49,56 @@ class PortalDatabase {
             tarifario: 0
         };
         this.CACHE_DURATION = 30000; // Cache valid for 30 seconds
+        this.evidenceCache = {}; // Caché en memoria por reportId para carga bajo demanda de evidencias
+    }
+
+    /**
+     * Obtiene evidencias completas (con base64/url) bajo demanda para un lote de reportIds,
+     * usando caché en memoria para no repetir descargas.
+     */
+    async getReportEvidencesBatch(reportIds = []) {
+        const cleanIds = [...new Set((reportIds || []).map(id => String(id || '').trim()).filter(Boolean))];
+        const result = {};
+        const missing = [];
+
+        cleanIds.forEach(id => {
+            if (Array.isArray(this.evidenceCache[id])) {
+                result[id] = this.evidenceCache[id];
+            } else {
+                missing.push(id);
+            }
+        });
+
+        if (missing.length === 0) return result;
+
+        try {
+            const response = await fetch(`${this.API_URL}/reports/evidences-batch`, {
+                method: 'POST',
+                headers: this.getHeaders(),
+                body: JSON.stringify({ reportIds: missing })
+            });
+            const json = await response.json();
+            if (json && json.success && json.data) {
+                Object.keys(json.data).forEach(rid => {
+                    const evList = Array.isArray(json.data[rid]) ? json.data[rid] : [];
+                    this.evidenceCache[rid] = evList;
+                    result[rid] = evList;
+                    if (this.cache?.reports?.[rid]) {
+                        this.cache.reports[rid].evidence = evList;
+                    }
+                });
+            }
+        } catch (error) {
+            console.error('❌ Error cargando lote de evidencias bajo demanda:', error);
+        }
+
+        return result;
+    }
+
+    async getReportEvidence(reportId) {
+        if (!reportId) return [];
+        const map = await this.getReportEvidencesBatch([reportId]);
+        return Array.isArray(map[reportId]) ? map[reportId] : [];
     }
 
     // === CONFIGURACIÓN DE HEADERS ===
@@ -199,30 +250,56 @@ class PortalDatabase {
 
     // === 👇 NUEVO: ENDPOINTS CONSOLIDADOS PARA CARGA ULTRA-RÁPIDA ===
     async getAllAdminData() {
+        const token = this.token || localStorage.getItem('arvic_token') || sessionStorage.getItem('arvic_token');
+        if (!token || window.AuthSys?._isRedirecting) {
+            return { success: false, status: 401, message: 'Sesión no autenticada' };
+        }
         try {
             console.log('📡 Solicitando datos consolidados de Administrador...');
             const response = await fetch(`${this.API_URL}/all-data/admin`, {
-                headers: this.getHeaders()
+                headers: this.getHeaders(),
+                cache: 'no-store'
             });
-            const result = await response.json();
-            return result;
+            let result = null;
+            try {
+                result = await response.json();
+            } catch (_) {
+                return { success: false, status: response.status, message: `Respuesta inválida del servidor (HTTP ${response.status})` };
+            }
+            if (!response.ok && result && result.success !== false) {
+                return { ...result, success: false, status: response.status };
+            }
+            return { ...result, status: response.status };
         } catch (error) {
             console.error('❌ Error obteniendo datos admin consolidados:', error);
-            return { success: false, message: 'Error de conexión con el servidor' };
+            return { success: false, status: 0, message: 'Error de conexión con el servidor' };
         }
     }
 
     async getAllConsultorData() {
+        const token = this.token || localStorage.getItem('arvic_token') || sessionStorage.getItem('arvic_token');
+        if (!token || window.AuthSys?._isRedirecting) {
+            return { success: false, status: 401, message: 'Sesión no autenticada' };
+        }
         try {
             console.log('📡 Solicitando datos consolidados de Consultor...');
             const response = await fetch(`${this.API_URL}/all-data/consultor`, {
-                headers: this.getHeaders()
+                headers: this.getHeaders(),
+                cache: 'no-store'
             });
-            const result = await response.json();
-            return result;
+            let result = null;
+            try {
+                result = await response.json();
+            } catch (_) {
+                return { success: false, status: response.status, message: `Respuesta inválida del servidor (HTTP ${response.status})` };
+            }
+            if (!response.ok && result && result.success !== false) {
+                return { ...result, success: false, status: response.status };
+            }
+            return { ...result, status: response.status };
         } catch (error) {
             console.error('❌ Error obteniendo datos consultor consolidados:', error);
-            return { success: false, message: 'Error de conexión con el servidor' };
+            return { success: false, status: 0, message: 'Error de conexión con el servidor' };
         }
     }
 
@@ -574,10 +651,7 @@ class PortalDatabase {
             
             const response = await fetch(`${this.API_URL}/users`, {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': this.token ? `Bearer ${this.token}` : ''
-                },
+                headers: this.getHeaders(),
                 body: JSON.stringify(userData)
             });
 
@@ -2410,10 +2484,18 @@ async getTarifario() {
     }
 
     async getUnreadNotificationCount(userId) {
+        const token = this.token || localStorage.getItem('arvic_token') || sessionStorage.getItem('arvic_token');
+        if (!token || window.AuthSys?._isRedirecting) return 0;
         try {
             const response = await fetch(`${this.API_URL}/notifications/user/${userId}/unread-count`, {
                 headers: this.getHeaders()
             });
+            if (response.status === 401) {
+                if (window.AuthSys && typeof window.AuthSys.handleSessionExpired === 'function') {
+                    window.AuthSys.handleSessionExpired();
+                }
+                return 0;
+            }
             const result = await response.json();
             return result.success ? result.count : 0;
         } catch (error) {
@@ -2906,7 +2988,9 @@ async getTarifario() {
 
                 const rawDesc = detail || '';
                 const cleanDesc = (rawDesc === 'JUSTIFICACION_PENDIENTE' || rawDesc.startsWith('Horas registradas:')) ? '' : rawDesc;
-                const repEvidence = Array.isArray(report.evidence) ? report.evidence : [];
+                const repEvidence = Array.isArray(report.evidence)
+                    ? report.evidence.map(ev => (ev && typeof ev === 'object' ? { ...ev, _reportId: ev._reportId || reportId } : ev))
+                    : [];
 
                 if (hadPrevious) {
                     // Acumular cuando hay más de un reporte el mismo día/asignación (ej. Horas Adicionales)
@@ -3361,13 +3445,9 @@ async getTarifario() {
 
     async resendActivationEmail(userId) {
         try {
-            const token = localStorage.getItem('arvic_token');
             const response = await fetch(`${this.API_URL}/users/${userId}/resend-activation`, {
                 method: 'POST',
-                headers: {
-                    'Authorization': token ? `Bearer ${token}` : '',
-                    'Content-Type': 'application/json'
-                }
+                headers: this.getHeaders()
             });
             return await response.json();
         } catch (error) {
@@ -3376,51 +3456,29 @@ async getTarifario() {
         }
     }
 
-    async getAllAdminData() {
-        try {
-            const token = localStorage.getItem('arvic_token');
-            const response = await fetch(`${this.API_URL}/all-data/admin`, {
-                headers: {
-                    'Authorization': token ? `Bearer ${token}` : '',
-                    'Content-Type': 'application/json'
-                }
-            });
-            return await response.json();
-        } catch (error) {
-            console.error('Error en getAllAdminData:', error);
-            return { success: false, message: error.message };
-        }
-    }
-
-    async getAllConsultorData() {
-        try {
-            const token = localStorage.getItem('arvic_token');
-            const response = await fetch(`${this.API_URL}/all-data/consultor`, {
-                headers: {
-                    'Authorization': token ? `Bearer ${token}` : '',
-                    'Content-Type': 'application/json'
-                }
-            });
-            return await response.json();
-        } catch (error) {
-            console.error('Error en getAllConsultorData:', error);
-            return { success: false, message: error.message };
-        }
-    }
-
     async getAllClienteData() {
+        const token = this.token || localStorage.getItem('arvic_token') || sessionStorage.getItem('arvic_token');
+        if (!token || window.AuthSys?._isRedirecting) {
+            return { success: false, status: 401, message: 'Sesión no autenticada' };
+        }
         try {
-            const token = localStorage.getItem('arvic_token');
             const response = await fetch(`${this.API_URL}/all-data/cliente`, {
-                headers: {
-                    'Authorization': token ? `Bearer ${token}` : '',
-                    'Content-Type': 'application/json'
-                }
+                headers: this.getHeaders(),
+                cache: 'no-store'
             });
-            return await response.json();
+            let result = null;
+            try {
+                result = await response.json();
+            } catch (_) {
+                return { success: false, status: response.status, message: `Respuesta inválida del servidor (HTTP ${response.status})` };
+            }
+            if (!response.ok && result && result.success !== false) {
+                return { ...result, success: false, status: response.status };
+            }
+            return { ...result, status: response.status };
         } catch (error) {
             console.error('Error en getAllClienteData:', error);
-            return { success: false, message: error.message };
+            return { success: false, status: 0, message: error.message };
         }
     }
 
@@ -3762,9 +3820,10 @@ if (typeof window !== 'undefined') {
     // Helper universal para resolución de URLs de API (soporta Live Server puerto 5500, localhost:3000 y producción)
     window.getArvicApiUrl = function(endpoint) {
         const isDev = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+        const isLiveServer = isDev && window.location.port !== '3000' && window.location.port !== '';
         let base = (window.PortalDB && window.PortalDB.API_URL) 
             ? window.PortalDB.API_URL 
-            : (isDev ? 'http://localhost:3000/api' : `${window.location.origin}/api`);
+            : (isLiveServer ? 'http://localhost:3000/api' : `${window.location.origin}/api`);
         
         base = base.replace(/\/+$/, '');
         let path = String(endpoint || '').trim();

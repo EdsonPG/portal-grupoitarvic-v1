@@ -884,6 +884,9 @@ async function markAllNotificationsRead() {
 }
 
 async function updateNotificationBadge() {
+    const token = localStorage.getItem('arvic_token') || sessionStorage.getItem('arvic_token');
+    if (!token || window.AuthSys?._isRedirecting) return;
+
     const userId = notifCurrentUserId || 'admin';
     try {
         const count = await window.PortalDB.getUnreadNotificationCount(userId);
@@ -901,9 +904,10 @@ async function updateNotificationBadge() {
     }
 }
 
-// Auto-actualizar badge cada 30 segundos
+// Auto-actualizar badge cada 30 segundos (pausado si la pestaña está oculta o cerrando sesión)
 setInterval(() => {
-    if (window.PortalDB) {
+    const hasToken = !!(localStorage.getItem('arvic_token') || sessionStorage.getItem('arvic_token'));
+    if (window.PortalDB && !document.hidden && hasToken && !window.AuthSys?._isRedirecting) {
         updateNotificationBadge();
     }
 }, 30000);
@@ -1342,8 +1346,10 @@ async function updateSidebarCounts() {
         const projectAssignments = currentData.projectAssignments || {};
         const taskAssignments = currentData.taskAssignments || {};
 
-        // Contar consultores y administradores activos (excluyendo al admin del sistema principal)
-        const consultorCount = Object.values(users).filter(u => (u.role === 'consultor' || u.role === 'admin' || u.role === 'admin_operativo') && u.userId !== 'admin' && u.isActive !== false).length;
+        // Contar consultores y administradores activos (excluyendo al admin del sistema principal; PM cuenta solo consultores)
+        const consultorCount = isOperationalAdminUser()
+            ? Object.values(users).filter(u => u.role === 'consultor' && u.isActive !== false).length
+            : Object.values(users).filter(u => (u.role === 'consultor' || u.role === 'admin' || u.role === 'admin_operativo') && u.userId !== 'admin' && u.isActive !== false).length;
         const empresaCount = Object.values(companies).filter(c => c.isActive !== false).length;
         const proyectoCount = Object.values(projects).filter(p => p.isActive !== false).length;
         const soporteCount = Object.values(supports).filter(s => s.isActive !== false).length;
@@ -1392,6 +1398,10 @@ async function updateSidebarCounts() {
         const approvedCount = Object.values(reports).filter(r => r.status === 'Aprobado').length;
         setEl('sidebarApprovedReportsCount', approvedCount);
         setEl('sidebarGeneratedReportsCount', generatedReportsCount);
+
+        if (typeof updatePMValidatedTabBadge === 'function') {
+            updatePMValidatedTabBadge();
+        }
 
         console.log('Contadores de sidebar actualizados (unificado):', {
             consultorCount, empresaCount, proyectoCount, soporteCount, moduloCount,
@@ -1616,10 +1626,22 @@ async function updateApprovedReportsList() {
     }
     
     if (categoryFilteredReports.length === 0) {
+        const pmPendingFinalCount = isOperationalAdminUser()
+            ? reports.filter(r => r.status === 'Validado' && matchesPMSelectedCompany(r.companyId)).length
+            : 0;
+        const pmHintHtml = pmPendingFinalCount > 0
+            ? `<div style="margin-top:10px; font-size:0.86rem; color:#4338ca;">
+                    Tienes <strong>${pmPendingFinalCount} reporte${pmPendingFinalCount > 1 ? 's' : ''} validado${pmPendingFinalCount > 1 ? 's' : ''}</strong> en espera de aprobación final del Super Administrador.
+                    <button type="button" class="btn btn-sm btn-secondary" style="margin-left:8px; background:#eef2ff; color:#3730a3; border:1px solid #c7d2fe;" onclick="showSection('reportes-validados')">
+                        <i class="fa-solid fa-clipboard-check"></i> Ver Validados (${pmPendingFinalCount})
+                    </button>
+               </div>`
+            : '';
         approvedReportsTableBody.innerHTML = `
             <tr>
                 <td colspan="6" class="empty-cell">
                     <i class="fa-solid fa-inbox"></i> No hay reportes aprobados para los filtros seleccionados
+                    ${pmHintHtml}
                 </td>
             </tr>
         `;
@@ -1733,6 +1755,159 @@ async function updateApprovedReportsList() {
     
     console.log('✅ Tabla de reportes aprobados actualizada');
 }
+
+// === REPORTES VALIDADOS POR PROJECT MANAGER (EN REVISIÓN DEL SUPER ADMIN) ===
+let currentValidatedReportFilter = 'all';
+
+function updatePMValidatedTabBadge() {
+    if (!isOperationalAdminUser()) return;
+    const reports = Object.values(currentData.reports || {});
+    const count = reports.filter(r => r.status === 'Validado' && matchesPMSelectedCompany(r.companyId)).length;
+    document.querySelectorAll('.hub-tab-btn[data-tab-id="reportes-validados"]').forEach(btn => {
+        btn.innerHTML = count > 0
+            ? `<span>Validados (En Revisión)</span> <span style="margin-left:6px; background:#4f46e5; color:#ffffff; border-radius:999px; padding:1px 7px; font-size:0.72rem; font-weight:700;">${count}</span>`
+            : `<span>Validados (En Revisión)</span>`;
+    });
+}
+window.updatePMValidatedTabBadge = updatePMValidatedTabBadge;
+
+function filterValidatedReportsByCategory(category) {
+    currentValidatedReportFilter = category || 'all';
+    document.querySelectorAll('[data-validated-category]').forEach(btn => {
+        btn.classList.toggle('active', btn.getAttribute('data-validated-category') === currentValidatedReportFilter);
+    });
+    updateValidatedReportsList();
+}
+window.filterValidatedReportsByCategory = filterValidatedReportsByCategory;
+
+function filterValidatedReportsSearch() {
+    const query = (document.getElementById('searchValidatedReports')?.value || '').toLowerCase().trim();
+    const tbody = document.getElementById('validatedReportsTableBody');
+    if (!tbody) return;
+    tbody.querySelectorAll('tr[data-searchable]').forEach(row => {
+        const text = row.getAttribute('data-searchable') || '';
+        row.style.display = (!query || text.includes(query)) ? '' : 'none';
+    });
+}
+window.filterValidatedReportsSearch = filterValidatedReportsSearch;
+
+async function updateValidatedReportsList() {
+    const tbody = document.getElementById('validatedReportsTableBody');
+    if (!tbody) return;
+
+    await loadCurrentData();
+
+    const reports = Object.values(currentData.reports || {});
+    const validatedAll = reports
+        .filter(r => r.status === 'Validado' && matchesPMSelectedCompany(r.companyId))
+        .sort((a, b) => new Date(b.preApprovedAt || b.updatedAt || b.date || 0) - new Date(a.preApprovedAt || a.updatedAt || a.date || 0));
+
+    const soporteCount = validatedAll.filter(r => getReportCategory(r) === 'soporte').length;
+    const proyectoCount = validatedAll.filter(r => getReportCategory(r) === 'proyecto').length;
+    const totalHours = validatedAll.reduce((sum, r) => sum + (parseFloat(r.hours) || 0), 0);
+
+    const setEl = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+    setEl('validatedFilterCountAll', validatedAll.length);
+    setEl('validatedFilterCountSoporte', soporteCount);
+    setEl('validatedFilterCountProyecto', proyectoCount);
+    setEl('pmValidatedCountBadge', validatedAll.length);
+    setEl('pmValidatedHoursBadge', totalHours.toFixed(1));
+    updatePMValidatedTabBadge();
+
+    const filtered = currentValidatedReportFilter === 'all'
+        ? validatedAll
+        : validatedAll.filter(r => getReportCategory(r) === currentValidatedReportFilter);
+
+    if (filtered.length === 0) {
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="9" class="empty-cell">
+                    <i class="fa-solid fa-clipboard-check"></i> No hay reportes validados pendientes de revisión del Super Administrador para los filtros actuales.
+                </td>
+            </tr>
+        `;
+        return;
+    }
+
+    tbody.innerHTML = filtered.map(report => {
+        const reportIdSafe = escapeAdminHtml(report.reportId || report.id || '');
+        const user = currentData.users?.[report.userId];
+        const company = currentData.companies?.[report.companyId];
+        const moduleObj = currentData.modules?.[report.moduleId];
+
+        let workName = report.title || 'Sin asignar';
+        let workIcon = 'fa-briefcase';
+        if (report.assignmentType === 'project') {
+            const prj = currentData.projects?.[report.projectId];
+            workName = prj ? prj.name : workName;
+            workIcon = 'fa-folder-open';
+        } else if (report.assignmentType === 'support') {
+            const sup = currentData.supports?.[report.supportId];
+            workName = sup ? sup.name : workName;
+            workIcon = 'fa-headset';
+        } else if (report.assignmentType === 'task') {
+            const taskAsg = currentData.taskAssignments?.[report.assignmentId];
+            const sup = taskAsg ? currentData.supports?.[taskAsg.linkedSupportId] : null;
+            workName = sup ? `${sup.name} (Tarea)` : (taskAsg?.descripcion || workName);
+            workIcon = 'fa-list-check';
+        }
+
+        const rawDesc = String(report.description || 'Sin descripción');
+        const legacyTicketMatch = rawDesc.match(/^\[TICKET:(.*?)\]/i);
+        const ticketVal = String(report.ticket || '').trim() || (legacyTicketMatch ? legacyTicketMatch[1].trim() : '');
+        const cleanDesc = rawDesc.replace(/^\[TICKET:.*?\]\s*/i, '').trim() || 'Sin descripción';
+        const displayDate = /^\d{4}-\d{2}-\d{2}/.test(String(report.reportDate || report.date || ''))
+            ? String(report.reportDate || report.date).split('T')[0]
+            : (report.createdAt ? new Date(report.createdAt).toISOString().split('T')[0] : '—');
+        const validatedBy = report.preApprovedByName || 'Project Manager';
+        const validatedAtStr = report.preApprovedAt
+            ? new Date(report.preApprovedAt).toLocaleDateString('es-MX', { day: '2-digit', month: 'short' })
+            : '';
+
+        const searchStr = `${user?.name || ''} ${report.userId || ''} ${company?.name || ''} ${workName} ${moduleObj?.name || ''} ${ticketVal} ${cleanDesc} ${validatedBy}`.toLowerCase();
+
+        return `
+            <tr data-searchable="${escapeAdminHtml(searchStr)}">
+                <td>
+                    <strong>${escapeAdminHtml(user?.name || report.userId || 'Consultor')}</strong>
+                    <small style="display:block; color:#64748b; font-size:0.74rem; font-family:monospace;">${escapeAdminHtml(report.userId || '')}</small>
+                </td>
+                <td>${escapeAdminHtml(company?.name || report.companyId || '—')}</td>
+                <td>
+                    <div><i class="fa-solid ${workIcon}" style="color:#4f46e5; margin-right:4px;"></i>${escapeAdminHtml(workName)}</div>
+                    ${ticketVal ? `<span style="display:inline-block; margin-top:3px; background:#e0f2fe; color:#0369a1; padding:1px 6px; border-radius:4px; font-size:0.72rem; font-weight:700; font-family:monospace;">${escapeAdminHtml(ticketVal)}</span>` : ''}
+                </td>
+                <td>${escapeAdminHtml(moduleObj?.name || report.moduleId || '—')}</td>
+                <td style="max-width:260px;">
+                    <div style="overflow:hidden; text-overflow:ellipsis; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; font-size:0.84rem; color:#334155;" title="${escapeAdminHtml(cleanDesc)}">
+                        ${escapeAdminHtml(cleanDesc)}
+                    </div>
+                </td>
+                <td style="text-align:center; font-weight:700; color:#0f172a;">${(parseFloat(report.hours) || 0).toFixed(1)}</td>
+                <td style="text-align:center; white-space:nowrap; font-size:0.84rem; color:#475569;">${escapeAdminHtml(displayDate)}</td>
+                <td style="text-align:center;">
+                    <div style="display:flex; flex-direction:column; align-items:center; gap:4px;">
+                        <span class="status-badge-validated" style="white-space:nowrap;">
+                            <i class="fa-solid fa-clipboard-check"></i> Validado
+                        </span>
+                        <small style="font-size:0.72rem; color:#4338ca; font-weight:600;">Por ${escapeAdminHtml(validatedBy)}${validatedAtStr ? ' · ' + escapeAdminHtml(validatedAtStr) : ''}</small>
+                        <span style="display:inline-flex; align-items:center; gap:4px; background:#fef3c7; color:#92400e; border:1px solid #fde68a; padding:1px 7px; border-radius:999px; font-size:0.69rem; font-weight:700; white-space:nowrap;">
+                            <i class="fa-solid fa-hourglass-half"></i> Falta Super Admin
+                        </span>
+                    </div>
+                </td>
+                <td style="text-align:center;">
+                    <button type="button" class="crud-action-btn" style="background:#e0f2fe; color:#0369a1;" title="Ver detalle y evidencias" onclick="viewReport('${reportIdSafe}')">
+                        <i class="fa-solid fa-eye"></i>
+                    </button>
+                </td>
+            </tr>
+        `;
+    }).join('');
+
+    filterValidatedReportsSearch();
+}
+window.updateValidatedReportsList = updateValidatedReportsList;
 
 
 // === SOLUCIÓN SIMPLE: HEADERS Y COLUMNAS DINÁMICAS ===
@@ -3782,8 +3957,24 @@ async function loadAllData() {
             }
         } else {
             console.log('📡 Fetching consolidated system data from server (Admin)...');
-            const res = await window.PortalDB.getAllAdminData();
-            if (res.success && res.data) {
+            let res = null;
+            const retryDelays = [1200, 2500];
+            for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
+                res = await window.PortalDB.getAllAdminData();
+                if (res && res.success && res.data) {
+                    break;
+                }
+                // No reintentar si el servidor respondió explícitamente 401/403 (sesión inválida/sin permiso)
+                if (res && (res.status === 401 || res.status === 403)) {
+                    break;
+                }
+                if (attempt < retryDelays.length) {
+                    console.warn(`⚠️ Reintentando carga inicial de datos (${attempt + 1}/${retryDelays.length}) en ${retryDelays[attempt]}ms...`, res?.message || '');
+                    await new Promise(resolve => setTimeout(resolve, retryDelays[attempt]));
+                }
+            }
+
+            if (res && res.success && res.data) {
                 window.PortalDB.prefillCacheFromAllData(res.data);
                 
                 users = window.PortalDB.cache.users;
@@ -3797,7 +3988,7 @@ async function loadAllData() {
                 taskAssignments = window.PortalDB.cache.taskAssignments;
                 tarifario = window.PortalDB.cache.tarifario;
             } else {
-                throw new Error(res.message || 'Error al obtener datos consolidados del servidor');
+                throw new Error(res?.message || 'Error al obtener datos consolidados del servidor');
             }
         }
         
@@ -3883,8 +4074,10 @@ function isOperationalAdminUser() {
 
 const OPERATIONAL_ADMIN_ALLOWED_SECTIONS = [
     'panel-general',
+    'consultores',
     'proyectos',
     'soportes',
+    'modulos',
     'tickets-abiertos',
     'lista-asignaciones',
     'lista-soportes-asignados',
@@ -3895,6 +4088,7 @@ const OPERATIONAL_ADMIN_ALLOWED_SECTIONS = [
     'asignar-proyectos',
     'timesheets-semanales',
     'reportes-pendientes',
+    'reportes-validados',
     'reportes-aprobados',
     'calendario',
     'mi-cuenta'
@@ -4020,6 +4214,8 @@ async function setPMActiveCompany(companyId, navigateToSection = null) {
         await renderAdminTimesheets();
     } else if (currentSection === 'reportes-pendientes') {
         updateReportsListWithFilter();
+    } else if (currentSection === 'reportes-validados') {
+        if (typeof updateValidatedReportsList === 'function') await updateValidatedReportsList();
     } else if (currentSection === 'reportes-aprobados') {
         if (typeof updateApprovedReportsList === 'function') await updateApprovedReportsList();
     } else if (currentSection === 'lista-asignaciones' || currentSection === 'asignaciones-recientes') {
@@ -4054,20 +4250,43 @@ function initializeAdminPanel() {
         const switcherBar = document.getElementById('pmCompanySwitcherBar');
         if (switcherBar) switcherBar.style.display = 'flex';
 
-        // Adaptar menú Catálogos a "Proyectos y Soportes" para el Project Manager
+        // Adaptar menú Catálogos para Project Manager (Consultores, Proyectos, Soportes y Tickets)
         const catalogMenu = document.querySelector('.sidebar-menu-item[data-hub="catalogos"]');
         if (catalogMenu) {
-            catalogMenu.setAttribute('data-section', 'proyectos');
+            catalogMenu.setAttribute('data-section', 'consultores');
             const labelEl = catalogMenu.querySelector('.menu-text');
-            if (labelEl) labelEl.textContent = 'Proyectos y Soportes';
+            if (labelEl) labelEl.textContent = 'Consultores y Proyectos';
+        }
+
+        // Adaptar encabezado y controles de la sección de Consultores para Project Manager
+        const consultoresSec = document.getElementById('consultores-section');
+        if (consultoresSec) {
+            const titleEl = consultoresSec.querySelector('.section-title');
+            if (titleEl) {
+                titleEl.innerHTML = '<i class="fa-solid fa-users"></i> Gestión de Consultores';
+            }
+            const addBtnEl = consultoresSec.querySelector('.add-btn');
+            if (addBtnEl) {
+                addBtnEl.innerHTML = '<i class="fa-solid fa-user-plus"></i> Nuevo Consultor';
+            }
+            const searchEl = document.getElementById('searchConsultores');
+            if (searchEl) {
+                searchEl.placeholder = 'Buscar consultores por nombre, correo o ID...';
+            }
+            const headerEl = consultoresSec.querySelector('.section-header');
+            if (headerEl && !document.getElementById('pmConsultoresScopeNote')) {
+                const noteEl = document.createElement('div');
+                noteEl.id = 'pmConsultoresScopeNote';
+                noteEl.style.cssText = 'margin-top:6px; font-size:0.82rem; color:#4338ca; background:#eef2ff; border:1px solid #c7d2fe; border-radius:8px; padding:7px 12px; display:inline-flex; align-items:center; gap:8px;';
+                noteEl.innerHTML = '<i class="fa-solid fa-user-shield"></i> <span>Aquí puedes crear y gestionar <strong>usuarios consultores</strong>. Todos los consultores que registres se sincronizan automáticamente con el Super Administrador.</span>';
+                headerEl.appendChild(noteEl);
+            }
         }
 
         // Eliminar del DOM las secciones, pestañas y elementos del sidebar no disponibles para Project Manager
         document.querySelectorAll('.sidebar-menu-item[data-hub="facturacion"]').forEach(el => el.remove());
         [
-            'consultores-section',
             'empresas-section',
-            'modulos-section',
             'tarifario-section',
             'machotes-section',
             'generar-reporte-section',
@@ -4083,10 +4302,10 @@ function initializeAdminPanel() {
                 btn.remove();
             }
         });
-        // Eliminar FAQs de Tarifario / Usuarios / Excel financiero del panel de ayuda para PM
+        // Eliminar FAQs de Tarifario / Excel financiero del panel de ayuda para PM (mantener ayuda de Consultores)
         document.querySelectorAll('#helpFaqList .help-faq-item').forEach(item => {
             const ds = (item.getAttribute('data-search') || '').toLowerCase();
-            if (ds.includes('tarifa') || ds.includes('usuario consultor') || ds.includes('generar reporte excel')) {
+            if (ds.includes('tarifa') || ds.includes('generar reporte excel')) {
                 item.remove();
             }
         });
@@ -4108,8 +4327,8 @@ function initializeAdminPanel() {
             btnBulk.innerHTML = '<i class="fa-solid fa-clipboard-check"></i> Validar Seleccionados (<span id="selectedReportsCount">0</span>)';
         }
 
-        // Desactivar clics en tarjetas de catálogos globales restringidos del Panel General
-        ['.stat-card--consultores', '.stat-card--empresas', '.stat-card--modulos'].forEach(sel => {
+        // Desactivar clic únicamente en la tarjeta de Empresas (Consultores y Módulos quedan habilitados para PM)
+        ['.stat-card--empresas'].forEach(sel => {
             const card = document.querySelector(sel);
             if (card) {
                 card.removeAttribute('onclick');
@@ -4156,8 +4375,10 @@ function setupEventListeners() {
         }
     });
 
-    // Auto-actualización silenciosa cada 30 segundos
+    // Auto-actualización silenciosa cada 30 segundos (pausada si la pestaña está oculta o cerrando sesión)
     setInterval(async () => {
+        const hasToken = !!(localStorage.getItem('arvic_token') || sessionStorage.getItem('arvic_token'));
+        if (document.hidden || !hasToken || window.AuthSys?._isRedirecting) return;
         if (!isAdminInteracting()) {
             if (pendingAdminRealtimeRefresh) {
                 console.log('🔄 Ejecutando refresco en tiempo real pospuesto para el Admin...');
@@ -4234,12 +4455,29 @@ function isAdminInteracting() {
 }
 
 // Actualización silenciosa en segundo plano
+let isSilentAdminRefreshing = false;
 async function silentAdminRefresh() {
+    if (isSilentAdminRefreshing || document.hidden) return;
+    const token = localStorage.getItem('arvic_token') || sessionStorage.getItem('arvic_token');
+    if (!token || window.AuthSys?._isRedirecting) {
+        if (!token && window.AuthSys && !window.AuthSys._isRedirecting) {
+            window.AuthSys.redirectToLogin();
+        }
+        return;
+    }
+
+    isSilentAdminRefreshing = true;
     console.log('🔄 Actualización silenciosa en segundo plano...');
     
     try {
         const res = await window.PortalDB.getAllAdminData();
-        if (res.success && res.data) {
+        if (res && res.status === 401) {
+            if (window.AuthSys && typeof window.AuthSys.handleSessionExpired === 'function') {
+                window.AuthSys.handleSessionExpired();
+            }
+            return;
+        }
+        if (res && res.success && res.data) {
             window.PortalDB.prefillCacheFromAllData(res.data);
             
             currentData.users = window.PortalDB.cache.users || {};
@@ -4255,11 +4493,28 @@ async function silentAdminRefresh() {
             currentData.timesheets = window.PortalDB.getTimesheets ? window.PortalDB.getTimesheets() : {};
             
             updateSidebarCounts();
+
+            // Autorrecuperación: si el overlay de error de conexión estaba visible, cerrarlo y repintar el panel
+            const overlay = document.getElementById('portalLoadingOverlay');
+            const errorCard = document.getElementById('portalLoadingErrorCard');
+            if (overlay && errorCard && errorCard.style.display === 'block') {
+                errorCard.style.display = 'none';
+                overlay.style.opacity = '0';
+                overlay.style.visibility = 'hidden';
+                overlay.style.display = 'none';
+                document.body.classList.remove('portal-loading-active');
+                if (typeof renderPanelGeneral === 'function') renderPanelGeneral();
+                if (currentSection && currentSection !== 'panel-general' && typeof updateCurrentSectionData === 'function') {
+                    await updateCurrentSectionData();
+                }
+            }
             
             console.log('✅ Datos actualizados en segundo plano');
         }
     } catch (error) {
         console.error('Error en actualización silenciosa:', error);
+    } finally {
+        isSilentAdminRefreshing = false;
     }
 }
 
@@ -4455,6 +4710,7 @@ const SECTION_TO_HUB_MAP = {
     // Reportes
     'timesheets-semanales': 'reportes',
     'reportes-pendientes': 'reportes',
+    'reportes-validados': 'reportes',
     'reportes-aprobados': 'reportes',
     'generar-reporte': 'reportes',
     'historial-reportes': 'reportes'
@@ -4498,6 +4754,7 @@ async function loadSectionData(sectionName) {
                 
             case 'consultores':
                 renderConsultoresList();
+                refreshUsersUI({ fetchFromServer: true });
                 break;
                 
             case 'empresas':
@@ -4514,6 +4771,7 @@ async function loadSectionData(sectionName) {
                 
             case 'modulos':
                 renderModulosList();
+                if (typeof refreshModulesUI === 'function') refreshModulesUI({ fetchFromServer: true });
                 break;
                 
             case 'tarifario':
@@ -4556,6 +4814,13 @@ async function loadSectionData(sectionName) {
                 await loadTaskAssignments();
                 break;
                 
+            case 'reportes-validados':
+                console.log('📋 Cargando reportes validados en revisión del Super Admin...');
+                if (typeof updateValidatedReportsList === 'function') {
+                    await updateValidatedReportsList();
+                }
+                break;
+
             case 'reportes-aprobados':
                 console.log('✅ Cargando reportes aprobados...');
                 if (typeof updateApprovedReportsList === 'function') {
@@ -5183,6 +5448,75 @@ function openSupportModal() {
 }
 
 // === GESTIÓN DE MÓDULOS ===
+async function refreshModulesUI({ upsertModule = null, removeModuleId = null, fetchFromServer = true } = {}) {
+    currentData.modules = currentData.modules || {};
+    if (window.PortalDB) {
+        window.PortalDB.cache = window.PortalDB.cache || {};
+        window.PortalDB.cache.modules = window.PortalDB.cache.modules || {};
+    }
+
+    let highlightModuleId = null;
+    if (upsertModule && (upsertModule.moduleId || upsertModule.id)) {
+        const mid = upsertModule.moduleId || upsertModule.id;
+        const normalized = { ...currentData.modules[mid], ...upsertModule, moduleId: mid, id: mid };
+        currentData.modules[mid] = normalized;
+        if (window.PortalDB?.cache?.modules) {
+            window.PortalDB.cache.modules[mid] = normalized;
+            if (window.PortalDB.cacheTimestamps) window.PortalDB.cacheTimestamps.modules = Date.now();
+        }
+        highlightModuleId = mid;
+    }
+
+    if (removeModuleId) {
+        delete currentData.modules[removeModuleId];
+        if (window.PortalDB?.cache?.modules) {
+            delete window.PortalDB.cache.modules[removeModuleId];
+        }
+    }
+
+    const applyModuleRenders = () => {
+        if (typeof renderModulosList === 'function') renderModulosList();
+        if (typeof renderPanelGeneral === 'function') renderPanelGeneral();
+        if (typeof updateDropdowns === 'function') {
+            try { updateDropdowns(); } catch (_) {}
+        }
+        if (typeof updateProjectAssignmentDropdowns === 'function') {
+            try { updateProjectAssignmentDropdowns(); } catch (_) {}
+        }
+        const searchInput = document.getElementById('searchModulos');
+        if (searchInput && searchInput.value.trim() && typeof filterCrudTable === 'function') {
+            filterCrudTable('modulos');
+        }
+        if (highlightModuleId) {
+            const row = document.querySelector(`#modulosTableBody tr[data-module-id="${CSS.escape(highlightModuleId)}"]`);
+            if (row) {
+                row.style.transition = 'background-color 0.6s ease';
+                row.style.backgroundColor = '#dcfce7';
+                setTimeout(() => { row.style.backgroundColor = ''; }, 2200);
+            }
+        }
+    };
+
+    applyModuleRenders();
+
+    if (fetchFromServer && window.PortalDB && typeof window.PortalDB.getModules === 'function') {
+        try {
+            if (typeof window.PortalDB.invalidateCache === 'function') {
+                window.PortalDB.invalidateCache('modules');
+            }
+            const freshModules = await window.PortalDB.getModules();
+            if (freshModules && Object.keys(freshModules).length > 0) {
+                currentData.modules = freshModules;
+                highlightModuleId = null;
+                applyModuleRenders();
+            }
+        } catch (err) {
+            console.warn('⚠️ Sincronización ligera de módulos omitida:', err?.message || err);
+        }
+    }
+}
+window.refreshModulesUI = refreshModulesUI;
+
 async function handleCreateModule(event) {  // ✅ Agrega async
     event.preventDefault();
     
@@ -5191,16 +5525,16 @@ async function handleCreateModule(event) {  // ✅ Agrega async
         const description = document.getElementById('moduleDescription')?.value.trim() || '';
         
         if (!name) {
-            alert('El nombre del módulo es requerido');
+            window.NotificationUtils?.error?.('El nombre del módulo es requerido') || alert('El nombre del módulo es requerido');
             return;
         }
 
-        // Generar moduleId automáticamente
+        // Generar moduleId automáticamente (el backend garantiza unicidad si hay colisión)
         const timestamp = Date.now().toString().slice(-4);
-        const moduleId = `MOD${timestamp}`;  // Ejemplo: MOD1234
+        const moduleId = `MOD${timestamp}`;
         
         const moduleData = {
-            moduleId: moduleId,  // ✅ Agregar moduleId
+            moduleId: moduleId,
             name: name,
             description: description,
             isActive: true
@@ -5208,22 +5542,23 @@ async function handleCreateModule(event) {  // ✅ Agrega async
 
         console.log('📤 Creando módulo:', moduleData);
 
-        const result = await window.PortalDB.createModule(moduleData);  // ✅ await
+        const result = await window.PortalDB.createModule(moduleData);
         
         console.log('📥 Resultado:', result);
 
         if (result.success) {
-            alert(`✅ Módulo creado exitosamente!\n\nID: ${moduleId}\nNombre: ${name}`);
+            const savedMod = result.module || result.data || moduleData;
+            window.NotificationUtils?.success?.(`Módulo "${savedMod.name}" (${savedMod.moduleId}) creado correctamente`);
             
             closeModal('moduleModal');
             document.getElementById('moduleForm').reset();
-            await loadAllData();
+            await refreshModulesUI({ upsertModule: savedMod });
         } else {
-            alert('Error: ' + (result.message || 'No se pudo crear el módulo'));
+            window.NotificationUtils?.error?.(result.message || 'No se pudo crear el módulo') || alert('Error: ' + (result.message || 'No se pudo crear el módulo'));
         }
     } catch (error) {
         console.error('❌ Error creando módulo:', error);
-        alert('Error al crear módulo: ' + error.message);
+        window.NotificationUtils?.error?.('Error al crear módulo: ' + error.message) || alert('Error al crear módulo: ' + error.message);
     }
 }
 
@@ -5409,6 +5744,14 @@ async function viewReport(reportId) {
             console.error('❌ Reporte no encontrado:', reportId);
             alert('Reporte no encontrado');
             return;
+        }
+
+        // Hidratar evidencias completas (base64/url) bajo demanda si llegaron diferidas del listado ligero
+        if (Array.isArray(report.evidence) && report.evidence.some(ev => ev && !ev.url) && window.PortalDB?.getReportEvidence) {
+            const fullEv = await window.PortalDB.getReportEvidence(report.reportId || reportId);
+            if (Array.isArray(fullEv) && fullEv.length > 0) {
+                report.evidence = fullEv;
+            }
         }
         
         const user = currentData.users[report.userId];
@@ -12499,7 +12842,7 @@ async function loadTaskModalOptions() {
     const consultorSelect = document.getElementById('taskConsultor');
     consultorSelect.innerHTML = '<option value="">Seleccionar consultor...</option>';
     Object.values(currentData.users)
-        .filter(u => u.role === 'Consultor' || u.role === 'consultor')
+        .filter(u => (u.role === 'Consultor' || u.role === 'consultor') && u.isActive !== false)
         .forEach(user => {
             const option = document.createElement('option');
             option.value = user.userId;
@@ -14254,6 +14597,46 @@ async function viewAdminTimesheetDetail(timesheetId) {
     const DAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
     const DAY_NAMES = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
 
+    // Hidratar evidencias diferidas (base64/url) de todos los reportes de esta semana en una sola petición ligera
+    if (Array.isArray(ts.entries) && window.PortalDB?.getReportEvidencesBatch) {
+        const missingReportIds = new Set();
+        ts.entries.forEach(entry => {
+            DAY_KEYS.forEach(dk => {
+                const dayData = entry.days?.[dk];
+                if (!dayData || !Array.isArray(dayData.evidence) || dayData.evidence.length === 0) return;
+                if (dayData.evidence.some(ev => ev && !ev.url)) {
+                    const rIds = Array.isArray(dayData.reportIds) && dayData.reportIds.length > 0
+                        ? dayData.reportIds
+                        : (dayData.reportId ? [dayData.reportId] : []);
+                    rIds.forEach(id => missingReportIds.add(id));
+                    dayData.evidence.forEach(ev => { if (ev?._reportId) missingReportIds.add(ev._reportId); });
+                }
+            });
+        });
+
+        if (missingReportIds.size > 0) {
+            const evMap = await window.PortalDB.getReportEvidencesBatch(Array.from(missingReportIds));
+            ts.entries.forEach(entry => {
+                DAY_KEYS.forEach(dk => {
+                    const dayData = entry.days?.[dk];
+                    if (!dayData || !Array.isArray(dayData.evidence) || !dayData.evidence.some(ev => ev && !ev.url)) return;
+                    const rIds = Array.isArray(dayData.reportIds) && dayData.reportIds.length > 0
+                        ? dayData.reportIds
+                        : (dayData.reportId ? [dayData.reportId] : []);
+                    const hydrated = [];
+                    rIds.forEach(id => {
+                        if (Array.isArray(evMap[id])) {
+                            evMap[id].forEach(ev => hydrated.push({ ...ev, _reportId: id }));
+                        }
+                    });
+                    if (hydrated.length > 0) {
+                        dayData.evidence = hydrated;
+                    }
+                });
+            });
+        }
+    }
+
     // Calcular acumulado de horas por ticket dentro del timesheet (si hay múltiples filas con el mismo ticket)
     const ticketSummaryMap = {};
     if (ts.entries && Array.isArray(ts.entries)) {
@@ -15317,7 +15700,9 @@ function renderPanelGeneral() {
         const tarifario = currentData.tarifario || {};
         const taskAssignments = currentData.taskAssignments || {};
 
-        const consultorCount = Object.values(users).filter(u => (u.role === 'consultor' || u.role === 'admin' || u.role === 'admin_operativo') && u.userId !== 'admin' && u.isActive !== false).length;
+        const consultorCount = isOperationalAdminUser()
+            ? Object.values(users).filter(u => u.role === 'consultor' && u.isActive !== false).length
+            : Object.values(users).filter(u => (u.role === 'consultor' || u.role === 'admin' || u.role === 'admin_operativo') && u.userId !== 'admin' && u.isActive !== false).length;
         const empresaCount = Object.values(companies).filter(c => c.isActive !== false).length;
         const proyectoCount = Object.values(projects).filter(p => p.isActive !== false).length;
         const soporteCount = Object.values(supports).filter(s => s.isActive !== false).length;
@@ -15365,14 +15750,95 @@ function renderPanelGeneral() {
 /**
  * Renderiza lista de consultores
  */
+/**
+ * Refresca la lista de usuarios/consultores de forma INSTANTÁNEA tras crear, editar,
+ * activar/desactivar o eliminar un usuario, sin recargar todo /api/all-data/admin (evita demoras por reportes).
+ */
+async function refreshUsersUI({ upsertUser = null, removeUserId = null, fetchFromServer = true } = {}) {
+    currentData.users = currentData.users || {};
+    if (window.PortalDB) {
+        window.PortalDB.cache = window.PortalDB.cache || {};
+        window.PortalDB.cache.users = window.PortalDB.cache.users || {};
+    }
+
+    let highlightUserId = null;
+
+    if (upsertUser && (upsertUser.userId || upsertUser.id)) {
+        const uid = upsertUser.userId || upsertUser.id;
+        const normalized = { ...currentData.users[uid], ...upsertUser, userId: uid, id: uid };
+        currentData.users[uid] = normalized;
+        if (window.PortalDB?.cache?.users) {
+            window.PortalDB.cache.users[uid] = normalized;
+            if (window.PortalDB.cacheTimestamps) {
+                window.PortalDB.cacheTimestamps.users = Date.now();
+            }
+        }
+        highlightUserId = uid;
+    }
+
+    if (removeUserId) {
+        delete currentData.users[removeUserId];
+        if (window.PortalDB?.cache?.users) {
+            delete window.PortalDB.cache.users[removeUserId];
+        }
+    }
+
+    const applyUserRenders = () => {
+        if (typeof renderConsultoresList === 'function') renderConsultoresList();
+        if (typeof renderEmpresasList === 'function' && !isOperationalAdminUser()) renderEmpresasList();
+        if (typeof renderPanelGeneral === 'function') renderPanelGeneral();
+        if (typeof updateDropdowns === 'function') {
+            try { updateDropdowns(); } catch (_) {}
+        }
+        const searchInput = document.getElementById('searchConsultores');
+        if (searchInput && searchInput.value.trim() && typeof filterCrudTable === 'function') {
+            filterCrudTable('consultores');
+        }
+        if (highlightUserId) {
+            const row = document.querySelector(`#consultoresTableBody tr[data-user-id="${CSS.escape(highlightUserId)}"]`);
+            if (row) {
+                row.style.transition = 'background-color 0.6s ease';
+                row.style.backgroundColor = '#dcfce7';
+                setTimeout(() => { row.style.backgroundColor = ''; }, 2200);
+            }
+        }
+    };
+
+    // 1. Pintar de inmediato (0 ms) con el registro ya confirmado por el servidor
+    applyUserRenders();
+
+    // 2. Sincronizar en segundo plano únicamente GET /api/users (liviano, sin reportes)
+    if (fetchFromServer && window.PortalDB && typeof window.PortalDB.getUsers === 'function') {
+        try {
+            if (typeof window.PortalDB.invalidateCache === 'function') {
+                window.PortalDB.invalidateCache('users');
+            }
+            const freshUsers = await window.PortalDB.getUsers();
+            if (freshUsers && Object.keys(freshUsers).length > 0) {
+                currentData.users = freshUsers;
+                highlightUserId = null;
+                applyUserRenders();
+            }
+        } catch (err) {
+            console.warn('⚠️ Sincronización ligera de usuarios omitida:', err?.message || err);
+        }
+    }
+}
+window.refreshUsersUI = refreshUsersUI;
+
 function renderConsultoresList() {
     console.log('👥 Renderizando lista de consultores...');
     const tbody = document.getElementById('consultoresTableBody');
     if (!tbody) return;
 
+    const isPM = isOperationalAdminUser();
     const users = currentData.users || {};
-    // Solo mostrar consultores y administradores internos (los clientes pertenecen exclusivamente a la sección Empresas)
-    const consultores = Object.values(users).filter(u => u.userId !== 'admin' && u.role !== 'cliente');
+    // Project Manager solo ve y gestiona usuarios consultores; Super Admin ve consultores y administradores internos (clientes van en Empresas)
+    const consultores = Object.values(users).filter(u =>
+        isPM
+            ? (u.role === 'consultor')
+            : (u.userId !== 'admin' && u.role !== 'cliente')
+    );
 
     if (consultores.length === 0) {
         tbody.innerHTML = '<tr><td colspan="6" class="empty-cell"><i class="fa-solid fa-users"></i> No hay consultores registrados. Cree uno con "+ Nuevo Consultor".</td></tr>';
@@ -15380,7 +15846,10 @@ function renderConsultoresList() {
     }
 
     tbody.innerHTML = consultores.map(u => {
+        const uid = u.id || u.userId || '';
+        const safeNameAttr = escapeAdminHtml(u.name || '').replace(/'/g, "\\'");
         const isPendingActivation = u.isActivated === false;
+        const isUserActive = u.isActive !== false;
         const activationBadge = isPendingActivation 
             ? `<span class="doc-status-badge status-por_vencer" style="margin-left:6px; font-size:0.7rem;" title="Pendiente de activación por correo"><i class="fa-solid fa-envelope"></i> Pendiente</span>`
             : `<span class="doc-status-badge status-vigente" style="margin-left:6px; font-size:0.7rem;"><i class="fa-solid fa-check"></i> Activo</span>`;
@@ -15412,41 +15881,49 @@ function renderConsultoresList() {
             `;
         }
 
-        const expAction = `window.ExpedientesMatrix.openConsultorFullExpediente('${u.id || u.userId}', '${u.name}')`;
+        const expAction = `window.ExpedientesMatrix.openConsultorFullExpediente('${uid}', '${safeNameAttr}')`;
         const twoFactorBadge = u.twoFactorEnabled
             ? `<span style="margin-left:6px; background:#dcfce7; color:#15803d; padding:2px 6px; border-radius:4px; font-size:0.68rem; font-weight:700;" title="App Autenticadora (QR) vinculada"><i class="fa-solid fa-shield-halved"></i> 2FA</span>`
             : '';
 
+        const pmStatusToggleBtn = isPM ? `
+            <button class="crud-action-btn" style="background:${isUserActive ? '#fee2e2' : '#dcfce7'}; color:${isUserActive ? '#b91c1c' : '#15803d'};" title="${isUserActive ? 'Desactivar consultor (conserva historial)' : 'Reactivar consultor'}" onclick="toggleConsultorActiveConfirm('${uid}', '${safeNameAttr}', ${isUserActive ? 'true' : 'false'})">
+                <i class="fa-solid ${isUserActive ? 'fa-user-slash' : 'fa-user-check'}"></i>
+            </button>
+        ` : `
+            <button class="crud-action-btn delete" title="Eliminar" onclick="deleteUserConfirm('${uid}')"><i class="fa-solid fa-trash"></i></button>
+        `;
+
         return `
-        <tr data-searchable="${(u.name || '').toLowerCase()} ${(u.email || '').toLowerCase()} ${(u.id || u.userId || '')} ${(u.role || '')}">
-            <td><strong>${u.id || u.userId || '—'}</strong></td>
+        <tr data-user-id="${escapeAdminHtml(uid)}" data-searchable="${(u.name || '').toLowerCase()} ${(u.email || '').toLowerCase()} ${(uid || '').toLowerCase()} ${(u.role || '')}">
+            <td><strong>${uid || '—'}</strong></td>
             <td>
-                ${u.name || 'Sin nombre'}
+                ${escapeAdminHtml(u.name || 'Sin nombre')}
                 ${roleBadge}
                 ${activationBadge}
                 ${twoFactorBadge}
                 ${opCompaniesInfo}
             </td>
-            <td>${u.email || '—'}</td>
+            <td>${escapeAdminHtml(u.email || '—')}</td>
             <td class="crud-password-cell">${isPendingActivation ? '<em>Por activar</em>' : '••••••••'}</td>
-            <td><span class="crud-status-badge ${u.isActive !== false ? 'active' : 'inactive'}">${u.isActive !== false ? '● Activo' : '● Inactivo'}</span></td>
+            <td><span class="crud-status-badge ${isUserActive ? 'active' : 'inactive'}">${isUserActive ? '● Activo' : '● Inactivo'}</span></td>
             <td>
                 <div class="crud-actions">
                     ${isPendingActivation ? `
-                        <button class="crud-action-btn" style="background:#e0f2fe; color:#0369a1;" title="Reenviar correo de activación" onclick="window.userModule.resendActivation('${u.id || u.userId}')">
+                        <button class="crud-action-btn" style="background:#e0f2fe; color:#0369a1;" title="Reenviar correo de activación" onclick="window.userModule.resendActivation('${uid}')">
                             <i class="fa-solid fa-paper-plane"></i>
                         </button>
                     ` : ''}
                     ${u.twoFactorEnabled ? `
-                        <button class="crud-action-btn" style="background:#fef3c7; color:#b45309;" title="Restablecer 2FA (generar nuevo QR si cambió de celular)" onclick="resetUserTwoFactorConfirm('${u.id || u.userId}', '${escapeAdminHtml(u.name || '')}')">
+                        <button class="crud-action-btn" style="background:#fef3c7; color:#b45309;" title="Restablecer 2FA (generar nuevo QR si cambió de celular)" onclick="resetUserTwoFactorConfirm('${uid}', '${safeNameAttr}')">
                             <i class="fa-solid fa-qrcode"></i>
                         </button>
                     ` : ''}
                     <button class="crud-action-btn" style="background:#f0fdf4; color:#166534;" title="Ver Expediente Digital" onclick="${expAction}">
                         <i class="fa-solid fa-folder-open"></i>
                     </button>
-                    <button class="crud-action-btn edit" title="Editar" onclick="editUser('${u.id || u.userId}')"><i class="fa-solid fa-pen"></i></button>
-                    <button class="crud-action-btn delete" title="Eliminar" onclick="deleteUserConfirm('${u.id || u.userId}')"><i class="fa-solid fa-trash"></i></button>
+                    <button class="crud-action-btn edit" title="${isPM ? 'Editar consultor' : 'Editar'}" onclick="editUser('${uid}')"><i class="fa-solid fa-pen"></i></button>
+                    ${pmStatusToggleBtn}
                 </div>
             </td>
         </tr>
@@ -15705,20 +16182,23 @@ function renderModulosList() {
         return;
     }
 
-    tbody.innerHTML = modules.map(m => `
-        <tr data-searchable="${(m.name || '').toLowerCase()} ${(m.description || '').toLowerCase()}">
-            <td><strong>${m.id || m.moduleId || '—'}</strong></td>
-            <td>${m.name || 'Sin nombre'}</td>
-            <td>${m.description || '—'}</td>
+    tbody.innerHTML = modules.map(m => {
+        const mid = m.id || m.moduleId || '';
+        return `
+        <tr data-module-id="${escapeAdminHtml(mid)}" data-searchable="${(m.name || '').toLowerCase()} ${(m.description || '').toLowerCase()} ${mid.toLowerCase()}">
+            <td><strong>${escapeAdminHtml(mid || '—')}</strong></td>
+            <td>${escapeAdminHtml(m.name || 'Sin nombre')}</td>
+            <td>${escapeAdminHtml(m.description || '—')}</td>
             <td><span class="crud-status-badge ${m.isActive !== false ? 'active' : 'inactive'}">${m.isActive !== false ? '● Activo' : '● Inactivo'}</span></td>
             <td>
                 <div class="crud-actions">
-                    <button class="crud-action-btn edit" title="Editar" onclick="editModule('${m.id || m.moduleId}')"><i class="fa-solid fa-pen"></i></button>
-                    <button class="crud-action-btn delete" title="Eliminar" onclick="deleteModuleConfirm('${m.id || m.moduleId}')"><i class="fa-solid fa-trash"></i></button>
+                    <button class="crud-action-btn edit" title="Editar" onclick="editModule('${escapeAdminHtml(mid)}')"><i class="fa-solid fa-pen"></i></button>
+                    <button class="crud-action-btn delete" title="Eliminar" onclick="deleteModuleConfirm('${escapeAdminHtml(mid)}')"><i class="fa-solid fa-trash"></i></button>
                 </div>
             </td>
         </tr>
-    `).join('');
+        `;
+    }).join('');
 }
 
 /**
@@ -16368,7 +16848,7 @@ function deleteModuleConfirm(moduleId) {
         const result = await window.PortalDB.deleteModule(moduleId);
         if (result.success) {
             window.NotificationUtils.success('Módulo eliminado correctamente');
-            loadAllData();
+            await refreshModulesUI({ removeModuleId: moduleId });
         } else {
             window.NotificationUtils.error(result.message || 'Error al eliminar');
         }
@@ -16384,17 +16864,58 @@ function deleteUserConfirm(userId) {
         const result = await window.PortalDB.deleteUser(userId);
         if (result.success) {
             window.NotificationUtils.success('Consultor desactivado correctamente');
-            loadAllData();
+            await refreshUsersUI({ removeUserId: userId });
         } else {
             window.NotificationUtils.error(result.message || 'Error al eliminar');
         }
     });
 }
 
+async function toggleConsultorActiveConfirm(userId, userName = '', isCurrentlyActive = true) {
+    const label = userName ? `${userName} (${userId})` : userId;
+    const nextActive = !isCurrentlyActive;
+    const confirmed = await window.ArvicDialog.confirm({
+        title: nextActive ? 'Reactivar Consultor' : 'Desactivar Consultor',
+        message: nextActive
+            ? `¿Reactivar la cuenta de ${label}?\n\nPodrá volver a iniciar sesión y recibir nuevas asignaciones.`
+            : `¿Desactivar la cuenta de ${label}?\n\nEl consultor no podrá iniciar sesión ni recibir nuevas asignaciones, pero se conservarán intactos todos sus reportes e historial.`,
+        confirmText: nextActive ? 'Sí, reactivar' : 'Sí, desactivar',
+        cancelText: 'Cancelar',
+        variant: nextActive ? 'info' : 'warning',
+        icon: nextActive ? 'fa-user-check' : 'fa-user-slash'
+    });
+    if (!confirmed) return;
+
+    try {
+        const result = await window.PortalDB.updateUser(userId, { isActive: nextActive });
+        if (result && result.success) {
+            window.NotificationUtils?.success?.(
+                nextActive ? `Consultor ${label} reactivado correctamente` : `Consultor ${label} desactivado correctamente`
+            );
+            const updatedObj = result.user || { ...(currentData.users?.[userId] || {}), userId, isActive: nextActive };
+            await refreshUsersUI({ upsertUser: updatedObj });
+        } else {
+            window.NotificationUtils?.error?.(result?.message || 'No se pudo actualizar el estado del consultor');
+        }
+    } catch (error) {
+        console.error('❌ Error cambiando estado de consultor:', error);
+        window.NotificationUtils?.error?.(error.message || 'Error al actualizar el estado del consultor');
+    }
+}
+window.toggleConsultorActiveConfirm = toggleConsultorActiveConfirm;
+
 /**
- * Abrir ficha completa del usuario en pestaña/workspace (Datos, Contraseña y Expediente)
+ * Abrir ficha completa del usuario en pestaña/workspace (Super Admin)
+ * o modal limpio de edición de consultor (Project Manager)
  */
 async function editUser(userId) {
+    if (isOperationalAdminUser()) {
+        if (window.userModule && typeof window.userModule.editUser === 'function') {
+            await window.userModule.editUser(userId);
+        }
+        return;
+    }
+
     if (window.AccountWorkspace) {
         document.querySelectorAll('.content-section').forEach(s => s.classList.remove('active'));
         document.querySelectorAll('.sidebar-menu-item').forEach(m => m.classList.remove('active'));
@@ -16525,7 +17046,7 @@ function editModule(moduleId) {
         const result = await window.PortalDB.updateModule(moduleId, { name: newName });
         if (result.success) {
             window.NotificationUtils.success('Módulo actualizado');
-            await loadAllData();
+            await refreshModulesUI({ upsertModule: result.module || { ...module, name: newName } });
         } else {
             window.NotificationUtils.error(result.message || 'Error al actualizar');
         }
@@ -16627,6 +17148,7 @@ const HUB_CONFIGS = {
         sections: [
             'timesheets-semanales',
             'reportes-pendientes',
+            'reportes-validados',
             'reportes-aprobados',
             'generar-reporte',
             'historial-reportes'
@@ -16634,6 +17156,7 @@ const HUB_CONFIGS = {
         tabs: [
             { id: 'timesheets-semanales', label: 'Timesheets Semanales', icon: 'fa-solid fa-table-columns' },
             { id: 'reportes-pendientes', label: 'Reportes Pendientes', icon: 'fa-solid fa-clock' },
+            { id: 'reportes-validados', label: 'Validados (En Revisión)', icon: 'fa-solid fa-clipboard-check', pmOnly: true },
             { id: 'reportes-aprobados', label: 'Reportes Aprobados', icon: 'fa-solid fa-circle-check' },
             { id: 'generar-reporte', label: 'Sistema de Reportes', icon: 'fa-solid fa-file-excel' },
             { id: 'historial-reportes', label: 'Historial', icon: 'fa-solid fa-history' }
@@ -16669,10 +17192,11 @@ function initHubTabs() {
         const config = HUB_CONFIGS[hubKey];
         const allowedTabs = isPM
             ? config.tabs.filter(tab => OPERATIONAL_ADMIN_ALLOWED_SECTIONS.includes(tab.id))
-            : config.tabs;
+            : config.tabs.filter(tab => !tab.pmOnly);
 
         config.sections.forEach(sectionId => {
             if (isPM && !OPERATIONAL_ADMIN_ALLOWED_SECTIONS.includes(sectionId)) return;
+            if (!isPM && sectionId === 'reportes-validados') return;
             const sectionEl = document.getElementById(`${sectionId}-section`);
             if (!sectionEl) return;
             
@@ -16705,6 +17229,10 @@ function initHubTabs() {
             }
         });
     });
+
+    if (isPM && typeof updatePMValidatedTabBadge === 'function') {
+        updatePMValidatedTabBadge();
+    }
 }
 
 // --- 2. SLIDE-OVER DETAIL DRAWER ---
