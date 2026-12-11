@@ -605,6 +605,62 @@ const SideDrawerUtils = {
 
 window.SideDrawerUtils = SideDrawerUtils;
 
+// === PROTECCIÓN GLOBAL ANTI-DOBLE CLIC (CAPA 1: CANDADO + SPINNER) ===
+const ActionGuard = (() => {
+    const activeLocks = new Set();
+
+    function resolveButton(btnOrSelector) {
+        if (!btnOrSelector) return null;
+        if (typeof btnOrSelector === 'string') {
+            return document.getElementById(btnOrSelector) || document.querySelector(btnOrSelector);
+        }
+        return btnOrSelector instanceof HTMLElement ? btnOrSelector : null;
+    }
+
+    async function run(lockKey, btnOrSelector, loadingText, asyncFn) {
+        const key = String(lockKey || '').trim() || 'default_action';
+        if (activeLocks.has(key)) {
+            console.warn(`⏳ Acción "${key}" ya en progreso; ignorando clic duplicado.`);
+            return undefined;
+        }
+
+        const btn = resolveButton(btnOrSelector);
+        const prevHtml = btn ? btn.innerHTML : null;
+        const prevDisabled = btn ? btn.disabled : false;
+
+        activeLocks.add(key);
+        if (btn) {
+            btn.disabled = true;
+            btn.setAttribute('aria-busy', 'true');
+            if (loadingText) {
+                btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${loadingText}`;
+            }
+        }
+
+        try {
+            return await asyncFn();
+        } finally {
+            activeLocks.delete(key);
+            if (btn && document.body.contains(btn)) {
+                btn.disabled = prevDisabled;
+                btn.removeAttribute('aria-busy');
+                if (prevHtml !== null && loadingText) {
+                    btn.innerHTML = prevHtml;
+                }
+            }
+        }
+    }
+
+    function isLocked(lockKey) {
+        return activeLocks.has(String(lockKey || '').trim());
+    }
+
+    return { run, isLocked };
+})();
+
+window.ActionGuard = ActionGuard;
+window.withActionLock = ActionGuard.run;
+
 // === INICIALIZACIÓN GLOBAL ===
 document.addEventListener('DOMContentLoaded', function() {
     // Cerrar modales al hacer clic fuera

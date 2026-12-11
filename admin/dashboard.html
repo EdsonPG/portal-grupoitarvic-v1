@@ -714,7 +714,7 @@
                                     <i class="fa-solid fa-key"></i> Permisos (Fin de Semana / Prórroga)
                                     <span id="adminPermRequestsBadge" style="display:none; margin-left:6px; background:#ef4444; color:#ffffff; font-size:0.72rem; font-weight:700; padding:1px 6px; border-radius:999px;">0</span>
                                 </button>
-                                <select id="tsFilterStatus" onchange="renderAdminTimesheets()" class="crud-search" style="width:auto; min-width:175px;">
+                                <select id="tsFilterStatus" onchange="renderAdminTimesheets()" class="crud-search" style="display:none;">
                                     <option value="Pendiente">Pendientes</option>
                                     <option value="Validado">Validados (Por Aprobar)</option>
                                     <option value="all">Todos</option>
@@ -723,6 +723,8 @@
                                 </select>
                             </div>
                         </div>
+                        <div id="tsStatusPillsBar" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px;"></div>
+                        <div id="tsFlowHintBanner" style="display:none; margin-bottom:12px; padding:9px 13px; border-radius:8px; font-size:0.83rem; line-height:1.4;"></div>
                         <div class="admin-ts-table-container">
                             <table class="crud-table" id="adminTimesheetsTable">
                                 <thead>
@@ -924,7 +926,7 @@
                                         <i class="fa-solid fa-calendar-check"></i> Timesheets
                                     </button>
                                     <button type="button" class="btn btn-secondary" style="padding:8px 14px; font-size:0.84rem; background:#fffbeb; color:#b45309; border:1px solid #fde68a;" onclick="showSection('permisos-timesheet')">
-                                        <i class="fa-solid fa-key"></i> Permisos y Prórrogas
+                                        <i class="fa-solid fa-key"></i> Seguimiento y Prórrogas
                                     </button>
                                     <button type="button" class="btn btn-secondary" style="padding:8px 14px; font-size:0.84rem;" onclick="showSection('crear-asignacion')">
                                         <i class="fa-solid fa-link"></i> Asignar Trabajo
@@ -957,11 +959,11 @@
                                     <span class="stat-card-label">Proyectos</span>
                                 </div>
                             </div>
-                            <div class="stat-card stat-card--reportes" onclick="showSection('reportes-pendientes')">
+                            <div class="stat-card stat-card--reportes" onclick="showSection('timesheets-semanales')">
                                 <div class="stat-card-icon"><i class="fa-solid fa-clock"></i></div>
                                 <div class="stat-card-info">
                                     <span class="stat-card-value" id="statReportesPendientes">0</span>
-                                    <span class="stat-card-label">Reportes Pendientes</span>
+                                    <span class="stat-card-label">Por Revisar / Aprobar</span>
                                 </div>
                             </div>
                             <div class="stat-card stat-card--soportes" onclick="showSection('soportes')">
@@ -3255,11 +3257,11 @@
         </div>
     </div>
 
-    <script src="../js/databaseMongoDB.js?v=69"></script>
+    <script src="../js/databaseMongoDB.js?v=70"></script>
     <script src="../js/modules/toastSystem.js?v=35"></script>
     <script src="../js/arvic-dialogs.js?v=2"></script>
     <script src="../js/auth.js?v=58"></script>
-    <script src="../js/utils.js?v=35"></script>
+    <script src="../js/utils.js?v=36"></script>
     <script src="../js/settings-menu.js?v=37"></script>
     <script src="../js/csf-parser.js?v=35"></script>
     <script src="../js/account-tabs.js?v=48"></script>
@@ -3273,7 +3275,7 @@
     <script src="../js/modules/users/index.js?v=38"></script>
     <script src="../js/module-acronym-utils.js?v=37"></script>
     
-    <script src="admin.js?v=107"></script>
+    <script src="admin.js?v=110"></script>
     <script src="../js/modules/billingModule.js?v=54"></script>
 
 

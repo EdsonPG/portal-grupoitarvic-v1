@@ -633,7 +633,7 @@ async function handleNotificationClick(notifId, type, relatedId, element) {
                 const rep = currentData.reports?.[relId] ||
                     Object.values(currentData.reports || {}).find(r => r.reportId === relId || r.id === relId);
                 if (rep) {
-                    const targetSec = (rep.status === 'Aprobado' || rep.status === 'Rechazado') ? 'reportes-aprobados' : 'reportes-pendientes';
+                    const targetSec = (rep.status === 'Aprobado' || rep.status === 'Rechazado') ? 'reportes-aprobados' : 'timesheets-semanales';
                     if (typeof showSection === 'function') await showSection(targetSec);
                     if (typeof viewReport === 'function') {
                         await viewReport(rep.reportId || rep.id || relId);
@@ -812,9 +812,9 @@ async function handleNotificationReportAction(notifId, relatedId, action, elemen
         return;
     }
 
-    // 4. Si es un reporte individual, navegar a reportes pendientes y ejecutar acción
+    // 4. Si es un reporte individual, navegar a timesheets semanales y ejecutar acción
     if (typeof showSection === 'function') {
-        await showSection('reportes-pendientes');
+        await showSection('timesheets-semanales');
     }
 
     try {
@@ -2975,131 +2975,147 @@ async function updateReportsList() {
 }
 
 async function approveReport(reportId) {
-    const isOpAdmin = isOperationalAdminUser();
-    const targetStatus = isOpAdmin ? 'Validado' : 'Aprobado';
-    console.log(`✅ ${isOpAdmin ? 'Validando' : 'Aprobando'} reporte: ${reportId}`);
-    
-    try {
-        // Confirmar acción
-        const confirmText = isOpAdmin
-            ? '¿Validar este reporte y enviarlo al Super Administrador para aprobación final?'
-            : '¿Estás seguro de dar Aprobación Final a este reporte?';
-        const ok = await window.ArvicDialog.confirm({
-            title: isOpAdmin ? 'Validar Reporte' : 'Aprobación Final de Reporte',
-            message: confirmText,
-            confirmText: isOpAdmin ? 'Validar' : 'Aprobar',
-            variant: 'success',
-            icon: 'fa-circle-check'
-        });
-        if (!ok) {
-            return;
-        }
+    const runApprove = async () => {
+        const isOpAdmin = isOperationalAdminUser();
+        const targetStatus = isOpAdmin ? 'Validado' : 'Aprobado';
+        console.log(`✅ ${isOpAdmin ? 'Validando' : 'Aprobando'} reporte: ${reportId}`);
         
-        // Actualizar estado del reporte en MongoDB
-        const updatePayload = isOpAdmin
-            ? { status: 'Validado' }
-            : {
-                status: 'Aprobado',
-                approvedAt: new Date().toISOString(),
-                approvedBy: window.AuthSys?.getCurrentUser()?.userId || 'admin'
-            };
-        const result = await window.PortalDB.updateReport(reportId, updatePayload);
-        
-        if (result.success) {
-            console.log(`Reporte ${targetStatus.toLowerCase()} exitosamente`);
-            const successMsg = isOpAdmin
-                ? 'Reporte validado y enviado al Super Administrador para aprobación final'
-                : 'Reporte aprobado exitosamente';
+        try {
+            // Confirmar acción
+            const confirmText = isOpAdmin
+                ? '¿Validar este reporte y enviarlo al Super Administrador para aprobación final?'
+                : '¿Estás seguro de dar Aprobación Final a este reporte?';
+            const ok = await window.ArvicDialog.confirm({
+                title: isOpAdmin ? 'Validar Reporte' : 'Aprobación Final de Reporte',
+                message: confirmText,
+                confirmText: isOpAdmin ? 'Validar' : 'Aprobar',
+                variant: 'success',
+                icon: 'fa-circle-check'
+            });
+            if (!ok) {
+                return;
+            }
             
-            // Mostrar notificación
-            if (typeof showNotification === 'function') {
-                showNotification(successMsg, 'success');
+            // Actualizar estado del reporte en MongoDB
+            const updatePayload = isOpAdmin
+                ? { status: 'Validado' }
+                : {
+                    status: 'Aprobado',
+                    approvedAt: new Date().toISOString(),
+                    approvedBy: window.AuthSys?.getCurrentUser()?.userId || 'admin'
+                };
+            const result = await window.PortalDB.updateReport(reportId, updatePayload);
+            
+            if (result.success) {
+                console.log(`Reporte ${targetStatus.toLowerCase()} exitosamente`);
+                const successMsg = isOpAdmin
+                    ? 'Reporte validado y enviado al Super Administrador para aprobación final'
+                    : 'Reporte aprobado exitosamente';
+                
+                // Mostrar notificación
+                if (typeof showNotification === 'function') {
+                    showNotification(successMsg, 'success');
+                } else {
+                    alert(successMsg);
+                }
+                
+                // ⭐ RECARGAR DATOS Y ACTUALIZAR VISTAS + NOTIFICACIONES
+                await loadCurrentData(true);
+                await updateReportsList();
+                if (typeof renderAdminTimesheets === 'function') {
+                    await renderAdminTimesheets();
+                }
+                if (typeof updateSidebarCounts === 'function') {
+                    updateSidebarCounts();
+                }
+                if (typeof loadNotifications === 'function') loadNotifications();
+                if (typeof updateNotificationBadge === 'function') updateNotificationBadge();
+                
             } else {
-                alert(successMsg);
+                console.error('Error aprobando reporte:', result.message);
+                alert('Error al aprobar el reporte: ' + result.message);
             }
             
-            // ⭐ RECARGAR DATOS Y ACTUALIZAR VISTAS + NOTIFICACIONES
-            await loadCurrentData(true);
-            await updateReportsList();
-            if (typeof renderAdminTimesheets === 'function') {
-                await renderAdminTimesheets();
-            }
-            if (typeof updateSidebarCounts === 'function') {
-                updateSidebarCounts();
-            }
-            if (typeof loadNotifications === 'function') loadNotifications();
-            if (typeof updateNotificationBadge === 'function') updateNotificationBadge();
-            
-        } else {
-            console.error('Error aprobando reporte:', result.message);
-            alert('Error al aprobar el reporte: ' + result.message);
+        } catch (error) {
+            console.error('Error en approveReport:', error);
+            alert('Error al aprobar el reporte');
         }
-        
-    } catch (error) {
-        console.error('Error en approveReport:', error);
-        alert('Error al aprobar el reporte');
+    };
+
+    if (typeof window.withActionLock === 'function') {
+        await window.withActionLock(`approve_report_${reportId}`, null, null, runApprove);
+    } else {
+        await runApprove();
     }
 }
 
 async function rejectReport(reportId) {
-    console.log(`Rechazando reporte: ${reportId}`);
-    
-    try {
-        // Pedir razón del rechazo
-        const reason = await window.ArvicDialog.prompt({
-            title: 'Rechazar Reporte',
-            message: 'Indica el motivo del rechazo para que el consultor pueda corregirlo:',
-            placeholder: 'Escribe el motivo del rechazo...',
-            confirmText: 'Rechazar Reporte',
-            variant: 'danger',
-            icon: 'fa-circle-xmark',
-            multiline: true,
-            required: true
-        });
+    const runReject = async () => {
+        console.log(`Rechazando reporte: ${reportId}`);
         
-        if (!reason) {
-            console.log('Rechazo cancelado - no se proporcionó razón');
-            return;
-        }
-        
-        // Actualizar estado del reporte en MongoDB
-        const result = await window.PortalDB.updateReport(reportId, {
-            status: 'Rechazado',
-            rejectedAt: new Date().toISOString(),
-            rejectedBy: window.AuthSys?.getCurrentUser()?.userId || 'admin',
-            feedback: reason
-        });
-        
-        if (result.success) {
-            console.log('Reporte rechazado exitosamente');
+        try {
+            // Pedir razón del rechazo
+            const reason = await window.ArvicDialog.prompt({
+                title: 'Rechazar Reporte',
+                message: 'Indica el motivo del rechazo para que el consultor pueda corregirlo:',
+                placeholder: 'Escribe el motivo del rechazo...',
+                confirmText: 'Rechazar Reporte',
+                variant: 'danger',
+                icon: 'fa-circle-xmark',
+                multiline: true,
+                required: true
+            });
             
-            // Mostrar notificación
-            if (typeof showNotification === 'function') {
-                showNotification('Reporte rechazado', 'warning');
+            if (!reason) {
+                console.log('Rechazo cancelado - no se proporcionó razón');
+                return;
+            }
+            
+            // Actualizar estado del reporte en MongoDB
+            const result = await window.PortalDB.updateReport(reportId, {
+                status: 'Rechazado',
+                rejectedAt: new Date().toISOString(),
+                rejectedBy: window.AuthSys?.getCurrentUser()?.userId || 'admin',
+                feedback: reason
+            });
+            
+            if (result.success) {
+                console.log('Reporte rechazado exitosamente');
+                
+                // Mostrar notificación
+                if (typeof showNotification === 'function') {
+                    showNotification('Reporte rechazado', 'warning');
+                } else {
+                    alert('Reporte rechazado');
+                }
+                
+                // ⭐ RECARGAR DATOS Y ACTUALIZAR VISTAS + NOTIFICACIONES
+                await loadCurrentData(true);
+                await updateReportsList();
+                if (typeof renderAdminTimesheets === 'function') {
+                    await renderAdminTimesheets();
+                }
+                if (typeof updateSidebarCounts === 'function') {
+                    updateSidebarCounts();
+                }
+                if (typeof loadNotifications === 'function') loadNotifications();
+                if (typeof updateNotificationBadge === 'function') updateNotificationBadge();
+                
             } else {
-                alert('Reporte rechazado');
+                console.error('Error rechazando reporte:', result.message);
+                alert('Error al rechazar el reporte: ' + result.message);
             }
             
-            // ⭐ RECARGAR DATOS Y ACTUALIZAR VISTAS + NOTIFICACIONES
-            await loadCurrentData(true);
-            await updateReportsList();
-            if (typeof renderAdminTimesheets === 'function') {
-                await renderAdminTimesheets();
-            }
-            if (typeof updateSidebarCounts === 'function') {
-                updateSidebarCounts();
-            }
-            if (typeof loadNotifications === 'function') loadNotifications();
-            if (typeof updateNotificationBadge === 'function') updateNotificationBadge();
-            
-        } else {
-            console.error('Error rechazando reporte:', result.message);
-            alert('Error al rechazar el reporte: ' + result.message);
+        } catch (error) {
+            console.error('Error en rejectReport:', error);
+            alert('Error al rechazar el reporte');
         }
-        
-    } catch (error) {
-        console.error('Error en rejectReport:', error);
-        alert('Error al rechazar el reporte');
+    };
+
+    if (typeof window.withActionLock === 'function') {
+        await window.withActionLock(`reject_report_${reportId}`, null, null, runReject);
+    } else {
+        await runReject();
     }
 }
 
@@ -4602,6 +4618,16 @@ function setupSidebarNavigation() {
 // === NAVEGACIÓN DE SECCIONES ===
 async function showSection(sectionName) {
     console.log(`🔄 === CAMBIANDO A SECCIÓN: ${sectionName} ===`);
+
+    // Flujo unificado: toda revisión y aprobación de pendientes/validados ocurre en Timesheets Semanales
+    if (sectionName === 'reportes-pendientes') {
+        sectionName = 'timesheets-semanales';
+    } else if (sectionName === 'reportes-validados') {
+        const tsFilterEl = document.getElementById('tsFilterStatus');
+        if (tsFilterEl) tsFilterEl.value = 'Validado';
+        _adminTsFilterUserSelected = true;
+        sectionName = 'timesheets-semanales';
+    }
 
     if (isOperationalAdminUser() && !OPERATIONAL_ADMIN_ALLOWED_SECTIONS.includes(sectionName)) {
         window.NotificationUtils?.warning?.('Esta sección es exclusiva del Super Administrador.');
@@ -14227,6 +14253,16 @@ function getCurrentAdminUserId() {
     return 'admin';
 }
 
+let _adminTsFilterUserSelected = false;
+
+function selectAdminTimesheetFilter(status) {
+    _adminTsFilterUserSelected = true;
+    const filterEl = document.getElementById('tsFilterStatus');
+    if (filterEl) filterEl.value = status;
+    renderAdminTimesheets();
+}
+window.selectAdminTimesheetFilter = selectAdminTimesheetFilter;
+
 /**
  * Renderiza la tabla de Timesheets Semanales para el admin
  */
@@ -14248,24 +14284,105 @@ async function renderAdminTimesheets() {
         return;
     }
     
-    // Get filter value
-    const filterEl = document.getElementById('tsFilterStatus');
-    const filterStatus = filterEl ? filterEl.value : 'Pendiente';
-    
+    const isOpAdmin = isOperationalAdminUser();
+
     // Get timesheets from PortalDB
     let timesheets = {};
     if (window.PortalDB.getTimesheets) {
         timesheets = window.PortalDB.getTimesheets() || {};
     }
     
-    let tsArray = Object.values(timesheets);
+    // Base scoped array (excluir borradores sin enviar de la cola de revisión)
+    let scopedTs = Object.values(timesheets).filter(ts => ts && ts.status !== 'Borrador');
+    if (isOpAdmin && selectedPMCompanyId && selectedPMCompanyId !== 'all') {
+        scopedTs = scopedTs.filter(ts => timesheetMatchesPMCompany(ts));
+    }
+
+    // Contadores en vivo por estado
+    const counts = {
+        Validado: scopedTs.filter(ts => ts.status === 'Validado').length,
+        Pendiente: scopedTs.filter(ts => ts.status === 'Pendiente').length,
+        Aprobado: scopedTs.filter(ts => ts.status === 'Aprobado').length,
+        Rechazado: scopedTs.filter(ts => ts.status === 'Rechazado').length,
+        all: scopedTs.length
+    };
+
+    // Get filter value (con selección inicial inteligente por rol)
+    const filterEl = document.getElementById('tsFilterStatus');
+    let filterStatus = filterEl ? filterEl.value : 'Pendiente';
+    if (!_adminTsFilterUserSelected) {
+        filterStatus = isOpAdmin ? 'Pendiente' : (counts.Validado > 0 ? 'Validado' : 'Pendiente');
+        if (filterEl) filterEl.value = filterStatus;
+    }
+
+    // Renderizar barra de píldoras de estado con contadores claros según rol
+    const pillsBar = document.getElementById('tsStatusPillsBar');
+    if (pillsBar) {
+        const pillDefs = isOpAdmin
+            ? [
+                { value: 'Pendiente', label: 'Pendientes por Validar', icon: 'fa-clock', accent: '#0284c7' },
+                { value: 'Validado', label: 'Validados (En Super Admin)', icon: 'fa-clipboard-check', accent: '#4f46e5' },
+                { value: 'Aprobado', label: 'Aprobados', icon: 'fa-circle-check', accent: '#15803d' },
+                { value: 'Rechazado', label: 'Rechazados', icon: 'fa-circle-xmark', accent: '#dc2626' },
+                { value: 'all', label: 'Todos', icon: 'fa-layer-group', accent: '#334155' }
+            ]
+            : [
+                { value: 'Pendiente', label: 'Pendientes (En revisión de PM)', icon: 'fa-clock', accent: '#0284c7' },
+                { value: 'Validado', label: 'Validados por PM (Listos para Aprobar)', icon: 'fa-clipboard-check', accent: '#4f46e5' },
+                { value: 'Aprobado', label: 'Aprobados', icon: 'fa-circle-check', accent: '#15803d' },
+                { value: 'Rechazado', label: 'Rechazados', icon: 'fa-circle-xmark', accent: '#dc2626' },
+                { value: 'all', label: 'Todos', icon: 'fa-layer-group', accent: '#334155' }
+            ];
+
+        pillsBar.innerHTML = pillDefs.map(p => {
+            const active = filterStatus === p.value;
+            const c = counts[p.value] || 0;
+            const bg = active ? p.accent : '#ffffff';
+            const color = active ? '#ffffff' : '#334155';
+            const border = active ? p.accent : '#cbd5e1';
+            const badgeBg = active ? 'rgba(255,255,255,0.22)' : (c > 0 && (p.value === 'Validado' || p.value === 'Pendiente') ? '#eff6ff' : '#f1f5f9');
+            const badgeColor = active ? '#ffffff' : (c > 0 && p.value === 'Validado' ? '#4f46e5' : (c > 0 && p.value === 'Pendiente' ? '#0284c7' : '#475569'));
+            return `
+                <button type="button" onclick="selectAdminTimesheetFilter('${p.value}')" style="display:inline-flex; align-items:center; gap:7px; padding:7px 13px; border-radius:999px; border:1px solid ${border}; background:${bg}; color:${color}; font-size:0.82rem; font-weight:600; cursor:pointer; transition:all 0.15s ease;">
+                    <i class="fa-solid ${p.icon}"></i>
+                    <span>${p.label}</span>
+                    <span style="background:${badgeBg}; color:${badgeColor}; padding:1px 7px; border-radius:999px; font-size:0.75rem; font-weight:700;">${c}</span>
+                </button>
+            `;
+        }).join('');
+    }
+
+    // Banner guía de 1 línea según rol y pestaña activa
+    const hintBanner = document.getElementById('tsFlowHintBanner');
+    if (hintBanner) {
+        let hintHtml = '';
+        let hintStyle = '';
+        if (!isOpAdmin && filterStatus === 'Validado') {
+            hintHtml = '<i class="fa-solid fa-clipboard-check" style="margin-right:6px;"></i><strong>Listos para Aprobación Final:</strong> Estos timesheets ya fueron validados por el Project Manager. Revisa <em>Detalle y Evidencias</em> y pulsa <strong>✓✓</strong> para aprobarlos y pasarlos a <strong>Reportes Aprobados</strong>.';
+            hintStyle = 'background:#eef2ff; border:1px solid #c7d2fe; color:#312e81;';
+        } else if (!isOpAdmin && filterStatus === 'Pendiente') {
+            hintHtml = '<i class="fa-solid fa-clock" style="margin-right:6px;"></i><strong>En revisión de Project Manager:</strong> Estos timesheets aún no han sido validados por el PM. Puedes esperar su validación o aprobarlos directamente si se requiere.';
+            hintStyle = 'background:#f0f9ff; border:1px solid #bae6fd; color:#0c4a6e;';
+        } else if (isOpAdmin && filterStatus === 'Pendiente') {
+            hintHtml = '<i class="fa-solid fa-clipboard-check" style="margin-right:6px;"></i><strong>Validación Operativa:</strong> Abre <em>Detalle y Evidencias</em> para revisar cada día y valida la semana para enviarla al <strong>Super Administrador</strong> (quien da la Aprobación Final).';
+            hintStyle = 'background:#f0f9ff; border:1px solid #bae6fd; color:#0c4a6e;';
+        } else if (isOpAdmin && filterStatus === 'Validado') {
+            hintHtml = '<i class="fa-solid fa-hourglass-half" style="margin-right:6px;"></i><strong>En espera de Super Administrador:</strong> Estos timesheets ya fueron validados por Project Manager y pasarán a <strong>Reportes Aprobados</strong> cuando el Super Administrador los apruebe.';
+            hintStyle = 'background:#eef2ff; border:1px solid #c7d2fe; color:#312e81;';
+        }
+        if (hintHtml) {
+            hintBanner.style.cssText = `display:block; margin-bottom:12px; padding:9px 13px; border-radius:8px; font-size:0.83rem; line-height:1.4; ${hintStyle}`;
+            hintBanner.innerHTML = hintHtml;
+        } else {
+            hintBanner.style.display = 'none';
+        }
+    }
+    
+    let tsArray = scopedTs;
     
     // Apply filter
     if (filterStatus !== 'all') {
         tsArray = tsArray.filter(ts => ts.status === filterStatus);
-    }
-    if (isOperationalAdminUser() && selectedPMCompanyId && selectedPMCompanyId !== 'all') {
-        tsArray = tsArray.filter(ts => timesheetMatchesPMCompany(ts));
     }
     
     // Sort by weekStart descending
@@ -14430,8 +14547,8 @@ async function refreshAdminPermRequestsBadge() {
 
         document.querySelectorAll('.hub-tab-btn[data-tab-id="permisos-timesheet"]').forEach(btn => {
             btn.innerHTML = count > 0
-                ? `<span>Permisos y Prórrogas</span> <span style="margin-left:6px; background:#d97706; color:#ffffff; border-radius:999px; padding:1px 7px; font-size:0.72rem; font-weight:700;">${count}</span>`
-                : `<span>Permisos y Prórrogas</span>`;
+                ? `<span>Seguimiento y Prórrogas</span> <span style="margin-left:6px; background:#d97706; color:#ffffff; border-radius:999px; padding:1px 7px; font-size:0.72rem; font-weight:700;">${count}</span>`
+                : `<span>Seguimiento y Prórrogas</span>`;
         });
     } catch (e) {}
 }
@@ -14714,7 +14831,13 @@ async function viewAdminTimesheetDetail(timesheetId) {
 
                     const dayBadges = [];
                     if (dayData.status) {
-                        const dsColor = dayData.status === 'Aprobado' ? 'background:#dcfce7;color:#15803d;' : (dayData.status === 'Rechazado' ? 'background:#fee2e2;color:#b91c1c;' : 'background:#fef3c7;color:#b45309;');
+                        const dsColor = dayData.status === 'Aprobado'
+                            ? 'background:#dcfce7;color:#15803d;'
+                            : (dayData.status === 'Validado'
+                                ? 'background:#eef2ff;color:#4f46e5;'
+                                : (dayData.status === 'Rechazado'
+                                    ? 'background:#fee2e2;color:#b91c1c;'
+                                    : 'background:#fef3c7;color:#b45309;'));
                         dayBadges.push(`<span style="${dsColor} font-size:0.7rem; font-weight:700; padding:2px 6px; border-radius:4px;">${escapeAdminHtml(dayData.status)}</span>`);
                     }
                     if (dayData.isAdditionalSubmission) {
@@ -14727,6 +14850,16 @@ async function viewAdminTimesheetDetail(timesheetId) {
                         dayBadges.push(`<span style="background:#e2e8f0; color:#475569; font-size:0.7rem; font-weight:700; padding:2px 6px; border-radius:4px;"><i class="fa-solid fa-lock"></i> Facturado</span>`);
                     }
 
+                    const dayRepIds = Array.isArray(dayData.reportIds) && dayData.reportIds.length > 0
+                        ? dayData.reportIds
+                        : (dayData.reportId ? [dayData.reportId] : []);
+                    const canRejectSingleDay = dayRepIds.length > 0
+                        && !(dayData.periodLocked || dayData.hasLockedPart)
+                        && (dayData.status === 'Pendiente' || dayData.status === 'Resubmitted' || dayData.status === 'Validado');
+                    const rejectDayBtnHtml = canRejectSingleDay
+                        ? `<button type="button" onclick="rejectSingleTimesheetDay('${escapeAdminHtml(ts.timesheetId)}', '${escapeAdminHtml(dayRepIds.join(','))}', '${DAY_NAMES[dayIdx]}', '${Number(dayData.hours).toFixed(1)}', this)" style="background:#fef2f2; color:#dc2626; border:1px solid #fecaca; padding:2px 8px; border-radius:6px; font-size:0.75rem; font-weight:600; cursor:pointer;" title="Rechazar únicamente este día (sin afectar los demás días de la semana)"><i class="fa-solid fa-xmark"></i> Rechazar día</button>`
+                        : '';
+
                     daysHtml += `
                         <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:12px; margin-bottom:10px;">
                             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
@@ -14736,9 +14869,12 @@ async function viewAdminTimesheetDetail(timesheetId) {
                                     </strong>
                                     ${dayBadges.join(' ')}
                                 </div>
-                                <span style="background:#f1f5f9; color:#0f172a; font-weight:700; padding:2px 8px; border-radius:6px; font-size:0.85rem;">
-                                    ${Number(dayData.hours).toFixed(1)} hrs
-                                </span>
+                                <div style="display:inline-flex; align-items:center; gap:6px;">
+                                    ${rejectDayBtnHtml}
+                                    <span style="background:#f1f5f9; color:#0f172a; font-weight:700; padding:2px 8px; border-radius:6px; font-size:0.85rem;">
+                                        ${Number(dayData.hours).toFixed(1)} hrs
+                                    </span>
+                                </div>
                             </div>
                             <div style="font-size:0.88rem; color:#334155; line-height:1.4; background:#f8fafc; padding:8px 10px; border-radius:6px;">
                                 ${dayData.detail ? escapeAdminHtml(dayData.detail).replace(/\n/g, '<br>') : '<span style="color:#94a3b8; font-style:italic;">Sin descripción</span>'}
@@ -15110,6 +15246,69 @@ async function approveTimesheet(timesheetId) {
         setTimesheetActionButtonsLoading(timesheetId, false);
     }
 }
+
+async function rejectSingleTimesheetDay(timesheetId, reportIdsCsv, dayLabel, hoursLabel, triggerBtn = null) {
+    const reportIds = String(reportIdsCsv || '').split(',').map(s => s.trim()).filter(Boolean);
+    if (reportIds.length === 0) return false;
+
+    const runRejectDay = async () => {
+        const reason = await window.ArvicDialog.prompt({
+            title: `Rechazar día — ${dayLabel}`,
+            message: `Indica el motivo del rechazo únicamente para ${dayLabel} (${hoursLabel} hrs). Los demás días de la semana permanecerán intactos:`,
+            placeholder: 'Ej. Falta captura legible o el detalle no corresponde al ticket...',
+            confirmText: 'Rechazar día',
+            cancelText: 'Cancelar',
+            variant: 'danger',
+            icon: 'fa-circle-xmark',
+            multiline: true,
+            required: true
+        });
+        if (!reason || !reason.trim()) return false;
+
+        try {
+            let dbRes;
+            if (typeof window.PortalDB.massUpdateReports === 'function') {
+                dbRes = await window.PortalDB.massUpdateReports(reportIds, 'Rechazado', reason.trim(), timesheetId);
+            } else {
+                await Promise.all(reportIds.map(id => window.PortalDB.updateReport(id, { status: 'Rechazado', feedback: reason.trim() })));
+                dbRes = { success: true };
+            }
+
+            if (!dbRes || !dbRes.success) {
+                window.NotificationUtils?.error?.('Error: ' + (dbRes?.message || 'No se pudo rechazar el día'));
+                return false;
+            }
+
+            if (currentData && currentData.reports) {
+                reportIds.forEach(id => {
+                    if (currentData.reports[id]) {
+                        currentData.reports[id].status = 'Rechazado';
+                        currentData.reports[id].feedback = reason.trim();
+                    }
+                });
+            }
+
+            window.NotificationUtils?.warning?.(`${dayLabel} (${hoursLabel} hrs) rechazado. El consultor solo deberá corregir ese día.`);
+            await renderAdminTimesheets();
+            if (typeof updateReportsList === 'function') await updateReportsList();
+            if (typeof updateSidebarCounts === 'function') updateSidebarCounts();
+            if (typeof loadNotifications === 'function') loadNotifications();
+            if (typeof updateNotificationBadge === 'function') updateNotificationBadge();
+            await viewAdminTimesheetDetail(timesheetId);
+            return true;
+        } catch (error) {
+            console.error('Error rechazando día individual:', error);
+            window.NotificationUtils?.error?.('Error al rechazar el día');
+            return false;
+        }
+    };
+
+    if (typeof window.withActionLock === 'function') {
+        return await window.withActionLock(`reject_day_${timesheetId}_${dayLabel}`, triggerBtn, 'Rechazando...', runRejectDay);
+    }
+    return await runRejectDay();
+}
+window.rejectSingleTimesheetDay = rejectSingleTimesheetDay;
 
 /**
  * Reject a weekly timesheet (actualización masiva en 1 sola petición + candado anti-doble clic)
@@ -17725,9 +17924,7 @@ const HUB_CONFIGS = {
         ],
         tabs: [
             { id: 'timesheets-semanales', label: 'Timesheets Semanales', icon: 'fa-solid fa-table-columns' },
-            { id: 'permisos-timesheet', label: 'Permisos y Prórrogas', icon: 'fa-solid fa-key' },
-            { id: 'reportes-pendientes', label: 'Reportes Pendientes', icon: 'fa-solid fa-clock' },
-            { id: 'reportes-validados', label: 'Validados (En Revisión)', icon: 'fa-solid fa-clipboard-check', pmOnly: true },
+            { id: 'permisos-timesheet', label: 'Seguimiento y Prórrogas', icon: 'fa-solid fa-key' },
             { id: 'reportes-aprobados', label: 'Reportes Aprobados', icon: 'fa-solid fa-circle-check' },
             { id: 'generar-reporte', label: 'Sistema de Reportes', icon: 'fa-solid fa-file-excel' },
             { id: 'historial-reportes', label: 'Historial', icon: 'fa-solid fa-history' }
@@ -17858,8 +18055,7 @@ const SEARCH_NAV_ITEMS = [
     { title: 'Crear Asignación de Proyecto', section: 'asignar-proyectos', category: 'Asignaciones', icon: 'fa-solid fa-plus' },
     { title: 'Asignaciones de Tareas', section: 'taskAssignments', category: 'Asignaciones', icon: 'fa-solid fa-tasks' },
     { title: 'Timesheets Semanales', section: 'timesheets-semanales', category: 'Reportes', icon: 'fa-solid fa-table-columns' },
-    { title: 'Permisos y Prórrogas (Extemporáneo / Fin de Semana)', section: 'permisos-timesheet', category: 'Reportes', icon: 'fa-solid fa-key' },
-    { title: 'Reportes Pendientes', section: 'reportes-pendientes', category: 'Reportes', icon: 'fa-solid fa-clock' },
+    { title: 'Seguimiento y Prórrogas (Extemporáneo / Fin de Semana)', section: 'permisos-timesheet', category: 'Reportes', icon: 'fa-solid fa-key' },
     { title: 'Reportes Aprobados', section: 'reportes-aprobados', category: 'Reportes', icon: 'fa-solid fa-circle-check' },
     { title: 'Sistema de Reportes (Excel)', section: 'generar-reporte', category: 'Reportes', icon: 'fa-solid fa-file-excel' },
     { title: 'Historial de Reportes', section: 'historial-reportes', category: 'Reportes', icon: 'fa-solid fa-history' },

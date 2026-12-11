@@ -2194,71 +2194,16 @@ async function quickResubmitReport(reportId) {  // ✅ Agregar async
 // Línea ~1148
 
 async function updateRejectedReportsSection() {
-
-    if (isUpdatingRejectedReports) {
-        console.log('Ya se está actualizando la sección de reportes rechazados');
-        return;
+    // Bloque legacy desactivado: los rechazos se gestionan de forma unificada en #rejectedTimesheetsAlert (checkRejectedTimesheets)
+    const container = document.getElementById('rejectedReportsSection');
+    if (container) {
+        container.style.display = 'none';
     }
-    isUpdatingRejectedReports = true;
-
-    try {
-        console.log('Iniciando updateRejectedReportsSection...');
-
-        const rejectedReports = await loadRejectedReports();
-        console.log('Reportes rechazados cargados:', rejectedReports);
-        console.log('Cantidad:', rejectedReports.length);
-
-        const container = document.getElementById('rejectedReportsSection');
-        console.log('Contenedor encontrado:', container);
-
-        if (!container) {
-            console.log('Contenedor de reportes rechazados no encontrado');
-            return;
-        }
-
-        if (rejectedReports.length === 0) {
-            console.log('No hay reportes rechazados, ocultando sección');
-            container.style.display = 'none';
-            return;
-        }
-
-        console.log('Mostrando sección de reportes rechazados');
-        container.style.display = 'block';
-
-        const rejectedContainer = document.getElementById('rejectedReportsContainer');
-        console.log('Contenedor de cards:', rejectedContainer);
-
-        if (!rejectedContainer) {
-            console.log('No se encontró rejectedReportsContainer');
-            return;
-        }
-
+    const rejectedContainer = document.getElementById('rejectedReportsContainer');
+    if (rejectedContainer) {
         rejectedContainer.innerHTML = '';
-
-        console.log('Renderizando', rejectedReports.length, 'tarjetas...');
-
-        for (const report of rejectedReports) {
-            console.log('Renderizando tarjeta para:', report.reportId);
-            const card = await renderRejectedReportCard(report);
-            console.log('Tarjeta creada:', card);
-            rejectedContainer.appendChild(card);
-        }
-
-        console.log('Todas las tarjetas renderizadas');
-
-        const badge = document.getElementById('rejectedCount');
-        if (badge) {
-            badge.textContent = rejectedReports.length;
-            console.log('Badge actualizado:', rejectedReports.length);
-        }
-
-    } catch (error) {
-        console.error('Error en updateRejectedReportsSection:', error);
-        console.error('Stack:', error.stack);
-    } finally {
-        isUpdatingRejectedReports = false;
-        console.log('✅ Lock liberado');
     }
+    return;
 }
 
 /**
@@ -4328,40 +4273,48 @@ async function validateTimesheetForSubmit(isAdditionalMode = false) {
 async function confirmSubmitWeeklyTimesheet() {
     if (!currentUser || !currentWeekStart || isSavingTimesheet) return;
 
-    const weekStartStr = toISODate(currentWeekStart);
-    const existing = window.PortalDB.getTimesheetByWeek(currentUser.userId, weekStartStr);
-    const isAdditionalMode = Boolean(existing && (existing.status === 'Pendiente' || existing.status === 'Validado' || existing.status === 'Aprobado'));
-    const isRejected = Boolean(existing && existing.status === 'Rechazado');
-    const win = evaluateClientSubmissionWindow(weekStartStr, currentWeekPermission);
+    const runValidation = async () => {
+        const weekStartStr = toISODate(currentWeekStart);
+        const existing = window.PortalDB.getTimesheetByWeek(currentUser.userId, weekStartStr);
+        const isAdditionalMode = Boolean(existing && (existing.status === 'Pendiente' || existing.status === 'Validado' || existing.status === 'Aprobado'));
+        const isRejected = Boolean(existing && existing.status === 'Rechazado');
+        const win = evaluateClientSubmissionWindow(weekStartStr, currentWeekPermission);
 
-    if (!isRejected && !win.canSubmit) {
-        if (window.NotificationUtils) {
-            window.NotificationUtils.warning(
-                win.isBeforeFriday
-                    ? 'El envío semanal se habilita a partir del viernes. Mientras tanto guarda tus avances con "Guardar Borrador".'
-                    : 'El plazo de envío para esta semana ya venció. Solicita envío extemporáneo al Administrador.'
-            );
+        if (!isRejected && !win.canSubmit) {
+            if (window.NotificationUtils) {
+                window.NotificationUtils.warning(
+                    win.isBeforeFriday
+                        ? 'El envío semanal se habilita a partir del viernes. Mientras tanto guarda tus avances con "Guardar Borrador".'
+                        : 'El plazo de envío para esta semana ya venció. Solicita envío extemporáneo al Administrador.'
+                );
+            }
+            return;
         }
-        return;
-    }
 
-    const validation = await validateTimesheetForSubmit(isAdditionalMode);
-    if (!validation.valid) {
-        if (window.NotificationUtils) {
-            window.NotificationUtils.error(validation.errorMessage, 6500);
-        } else {
-            alert(validation.errorMessage);
+        const validation = await validateTimesheetForSubmit(isAdditionalMode);
+        if (!validation.valid) {
+            if (window.NotificationUtils) {
+                window.NotificationUtils.error(validation.errorMessage, 6500);
+            } else {
+                alert(validation.errorMessage);
+            }
+            return;
         }
-        return;
-    }
 
-    pendingSubmitData = {
-        entries: validation.entries,
-        totalHours: validation.totalHours,
-        isAdditionalMode: validation.isAdditionalMode,
-        emptyDaysList: validation.emptyDaysList
+        pendingSubmitData = {
+            entries: validation.entries,
+            totalHours: validation.totalHours,
+            isAdditionalMode: validation.isAdditionalMode,
+            emptyDaysList: validation.emptyDaysList
+        };
+        showSubmitConfirmModal(validation.totalHours, validation.entries.length, validation.emptyDaysList, validation.isAdditionalMode);
     };
-    showSubmitConfirmModal(validation.totalHours, validation.entries.length, validation.emptyDaysList, validation.isAdditionalMode);
+
+    if (typeof window.withActionLock === 'function') {
+        await window.withActionLock('ts_confirm_submit', 'btnSubmitWeek', 'Validando...', runValidation);
+    } else {
+        await runValidation();
+    }
 }
 
 function showSubmitConfirmModal(totalHours, entryCount, emptyDaysList = [], isAdditionalMode = false) {
@@ -4409,7 +4362,7 @@ async function executeConfirmedSubmit() {
 }
 
 async function saveWeekDraft() {
-    if (!currentUser || !currentWeekStart) return;
+    if (!currentUser || !currentWeekStart || isSavingTimesheet) return;
 
     isSavingTimesheet = true; // ← bloquear refresh automático
 
@@ -4754,50 +4707,64 @@ function loadTimesheetDraft(weekStartStr, existingTs) {
  * Clear the current week's draft
  */
 async function clearWeekDraft() {
-    const ok = await window.ArvicDialog.confirm({
-        title: 'Limpiar Borrador Semanal',
-        message: '¿Estás seguro de limpiar todas las horas en borrador de esta semana? Esta acción eliminará las horas no enviadas.',
-        confirmText: 'Limpiar Borrador',
-        variant: 'danger',
-        icon: 'fa-broom'
-    });
-    if (!ok) return;
+    if (isSavingTimesheet) return;
+    const runClear = async () => {
+        const ok = await window.ArvicDialog.confirm({
+            title: 'Limpiar Borrador Semanal',
+            message: '¿Estás seguro de limpiar todas las horas en borrador de esta semana? Esta acción eliminará las horas no enviadas.',
+            confirmText: 'Limpiar Borrador',
+            variant: 'danger',
+            icon: 'fa-broom'
+        });
+        if (!ok) return;
 
-    timesheetDraft = {};
-    const key = `ts_draft_${currentUser.userId}_${toISODate(currentWeekStart)}`;
-    localStorage.removeItem(key);
-
-    // Eliminar reportes de borrador en MongoDB Atlas antes de re-renderizar (evita condición de carrera)
-    if (window.PortalDB && currentUser && currentWeekStart) {
-        const weekStartStr = toISODate(currentWeekStart);
+        isSavingTimesheet = true;
         try {
-            if (typeof window.PortalDB.invalidateCache === 'function') window.PortalDB.invalidateCache('reports');
-            const reports = await window.PortalDB.getReports();
-            const toDelete = Object.values(reports || {}).filter(report => {
-                if (report.userId !== currentUser.userId || report.status !== 'Borrador') return false;
-                const dateStr = report.reportDate || report.date;
-                if (!dateStr) return false;
-                const d = new Date(dateStr.split('T')[0] + 'T00:00:00');
-                const day = d.getDay();
-                const diff = d.getDate() - day + (day === 0 ? -6 : 1);
-                const monday = new Date(d.setDate(diff));
-                return toISODate(monday) === weekStartStr;
-            });
-            if (toDelete.length > 0) {
-                await Promise.all(toDelete.map(r => window.PortalDB.deleteReport(r.reportId).catch(e => {
-                    console.error('Error eliminando borrador en BD:', e);
-                })));
+            timesheetDraft = {};
+            const key = `ts_draft_${currentUser.userId}_${toISODate(currentWeekStart)}`;
+            localStorage.removeItem(key);
+
+            // Eliminar reportes de borrador en MongoDB Atlas antes de re-renderizar (evita condición de carrera)
+            if (window.PortalDB && currentUser && currentWeekStart) {
+                const weekStartStr = toISODate(currentWeekStart);
+                try {
+                    if (typeof window.PortalDB.invalidateCache === 'function') window.PortalDB.invalidateCache('reports');
+                    const reports = await window.PortalDB.getReports();
+                    const toDelete = Object.values(reports || {}).filter(report => {
+                        if (report.userId !== currentUser.userId || report.status !== 'Borrador') return false;
+                        const dateStr = report.reportDate || report.date;
+                        if (!dateStr) return false;
+                        const d = new Date(dateStr.split('T')[0] + 'T00:00:00');
+                        const day = d.getDay();
+                        const diff = d.getDate() - day + (day === 0 ? -6 : 1);
+                        const monday = new Date(d.setDate(diff));
+                        return toISODate(monday) === weekStartStr;
+                    });
+                    if (toDelete.length > 0) {
+                        await Promise.all(toDelete.map(r => window.PortalDB.deleteReport(r.reportId).catch(e => {
+                            console.error('Error eliminando borrador en BD:', e);
+                        })));
+                    }
+                } catch (e) {
+                    console.error('Error limpiando borradores en BD:', e);
+                }
             }
-        } catch (e) {
-            console.error('Error limpiando borradores en BD:', e);
+
+            currentDraftWeek = null;
+            await renderTimesheetGrid();
+
+            if (window.NotificationUtils) {
+                window.NotificationUtils.info('Borrador limpiado', 2000);
+            }
+        } finally {
+            isSavingTimesheet = false;
         }
-    }
+    };
 
-    currentDraftWeek = null;
-    await renderTimesheetGrid();
-
-    if (window.NotificationUtils) {
-        window.NotificationUtils.info('Borrador limpiado', 2000);
+    if (typeof window.withActionLock === 'function') {
+        await window.withActionLock('ts_clear_draft', 'btnClearDraft', 'Limpiando...', runClear);
+    } else {
+        await runClear();
     }
 }
 
@@ -4856,44 +4823,52 @@ window.addEmptyRow = addEmptyRow;
  * Delete a row from the timesheet draft
  */
 async function deleteRow(rowId) {
-    const ok = await window.ArvicDialog.confirm({
-        title: 'Eliminar Fila',
-        message: '¿Seguro que deseas eliminar esta fila?\nSe borrarán las horas registradas en ella.',
-        confirmText: 'Eliminar Fila',
-        variant: 'danger',
-        icon: 'fa-trash-can'
-    });
-    if (!ok) {
-        return;
-    }
-
-    const rowData = timesheetDraft[rowId];
-    if (!rowData) return;
-
-    // 1. Actualizar UI inmediatamente — no esperar a MongoDB
-    delete timesheetDraft[rowId];
-    saveTimesheetDraft();
-    await renderTimesheetGrid({ skipSync: true });
-
-    if (window.NotificationUtils) {
-        window.NotificationUtils.info('Fila eliminada');
-    }
-
-    // 2. Eliminar borradores en MongoDB en paralelo y en segundo plano
-    if (window.PortalDB && currentUser && currentWeekStart) {
-        const deletePromises = [];
-        for (let i = 0; i < 7; i++) {
-            const cellDate = new Date(currentWeekStart);
-            cellDate.setDate(cellDate.getDate() + i);
-            const dateStr = toISODate(cellDate);
-            const draftReportId = `rep_draft_${currentUser.userId}_${rowId}_${dateStr.replace(/-/g, '')}`;
-            deletePromises.push(
-                window.PortalDB.deleteReport(draftReportId).catch(() => { /* ignorar si no existe */ })
-            );
-        }
-        Promise.all(deletePromises).catch(err => {
-            console.error('Error eliminando borradores de fila:', err);
+    const runDelete = async () => {
+        const ok = await window.ArvicDialog.confirm({
+            title: 'Eliminar Fila',
+            message: '¿Seguro que deseas eliminar esta fila?\nSe borrarán las horas registradas en ella.',
+            confirmText: 'Eliminar Fila',
+            variant: 'danger',
+            icon: 'fa-trash-can'
         });
+        if (!ok) {
+            return;
+        }
+
+        const rowData = timesheetDraft[rowId];
+        if (!rowData) return;
+
+        // 1. Actualizar UI inmediatamente — no esperar a MongoDB
+        delete timesheetDraft[rowId];
+        saveTimesheetDraft();
+        await renderTimesheetGrid({ skipSync: true });
+
+        if (window.NotificationUtils) {
+            window.NotificationUtils.info('Fila eliminada');
+        }
+
+        // 2. Eliminar borradores en MongoDB en paralelo y en segundo plano
+        if (window.PortalDB && currentUser && currentWeekStart) {
+            const deletePromises = [];
+            for (let i = 0; i < 7; i++) {
+                const cellDate = new Date(currentWeekStart);
+                cellDate.setDate(cellDate.getDate() + i);
+                const dateStr = toISODate(cellDate);
+                const draftReportId = `rep_draft_${currentUser.userId}_${rowId}_${dateStr.replace(/-/g, '')}`;
+                deletePromises.push(
+                    window.PortalDB.deleteReport(draftReportId).catch(() => { /* ignorar si no existe */ })
+                );
+            }
+            Promise.all(deletePromises).catch(err => {
+                console.error('Error eliminando borradores de fila:', err);
+            });
+        }
+    };
+
+    if (typeof window.withActionLock === 'function') {
+        await window.withActionLock(`ts_delete_row_${rowId}`, null, null, runDelete);
+    } else {
+        await runDelete();
     }
 }
 window.deleteRow = deleteRow;
@@ -5426,95 +5401,156 @@ function checkRejectedTimesheets() {
 
     if (alert) alert.style.display = 'block';
     if (list) {
-        list.innerHTML = rejected.map(ts => `
-            <div style="background:white; padding:12px; border-radius:8px; margin-bottom:8px; border:1px solid #fecaca;">
-                <strong>Semana: ${ts.weekStart} — ${ts.weekEnd}</strong> | 
-                ${ts.totalWeekHours.toFixed(1)} hrs |
-                <span style="color:#ef4444">Rechazado</span>
-                ${ts.rejectionReason ? `<br><small style="color:#6b7280">Motivo: ${ts.rejectionReason}</small>` : ''}
-                <br>
-                <button class="btn btn-secondary" style="margin-top:6px; padding:4px 12px; font-size:0.82em;" onclick="reopenRejectedTimesheet('${ts.timesheetId}')">
-                    <i class="fa-solid fa-pen"></i> Corregir y Reenviar
-                </button>
-            </div>
-        `).join('');
+        const DAY_NAMES_SHORT = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+        list.innerHTML = rejected.map(ts => {
+            const rejectedDayPills = [];
+            if (Array.isArray(ts.entries) && ts.weekStart) {
+                const wkStartDate = parseISODate(ts.weekStart);
+                ts.entries.forEach(entry => {
+                    DAY_KEYS.forEach((dk, idx) => {
+                        const cell = entry.days?.[dk];
+                        if (cell && cell.status === 'Rechazado' && Number(cell.hours) > 0) {
+                            const dObj = new Date(wkStartDate);
+                            dObj.setDate(dObj.getDate() + idx);
+                            rejectedDayPills.push(`${DAY_NAMES_SHORT[idx]} ${formatShortDate(dObj)} (${Number(cell.hours).toFixed(1)}h)`);
+                        }
+                    });
+                });
+            }
+            const daysChipsHtml = rejectedDayPills.length > 0
+                ? `<div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:8px;">
+                        ${rejectedDayPills.map(label => `<span style="background:#fef2f2; color:#b91c1c; border:1px solid #fecaca; padding:2px 8px; border-radius:999px; font-size:0.76rem; font-weight:600;"><i class="fa-solid fa-calendar-xmark" style="margin-right:4px;"></i>${label}</span>`).join('')}
+                   </div>`
+                : '';
+            const reasonHtml = ts.rejectionReason
+                ? `<div style="margin-top:8px; padding:8px 10px; background:#fff7ed; border-left:3px solid #f59e0b; border-radius:6px; font-size:0.82rem; color:#9a3412;">
+                        <strong><i class="fa-solid fa-comment-dots"></i> Motivo:</strong> ${String(ts.rejectionReason).replace(/</g, '&lt;').replace(/>/g, '&gt;')}
+                   </div>`
+                : '';
+
+            return `
+                <div style="background:#ffffff; padding:14px 16px; border-radius:10px; margin-bottom:10px; border:1px solid #fecaca; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+                    <div style="flex:1; min-width:240px;">
+                        <div style="display:flex; align-items:center; flex-wrap:wrap; gap:8px;">
+                            <strong style="color:#0f172a; font-size:0.95rem;"><i class="fa-regular fa-calendar" style="color:#dc2626; margin-right:5px;"></i>Semana: ${ts.weekStart} — ${ts.weekEnd}</strong>
+                            <span style="background:#f1f5f9; color:#334155; padding:2px 8px; border-radius:999px; font-size:0.78rem; font-weight:700;">${Number(ts.totalWeekHours || 0).toFixed(1)} hrs</span>
+                            <span style="background:#fee2e2; color:#b91c1c; padding:2px 8px; border-radius:999px; font-size:0.76rem; font-weight:700;">Rechazado</span>
+                        </div>
+                        ${daysChipsHtml}
+                        ${reasonHtml}
+                    </div>
+                    <button type="button" class="btn btn-primary" style="padding:8px 16px; font-size:0.84rem; background:#1e293b; border-color:#1e293b; white-space:nowrap;" onclick="reopenRejectedTimesheet('${ts.timesheetId}', this)">
+                        <i class="fa-solid fa-pen-to-square"></i> Corregir y Reenviar
+                    </button>
+                </div>
+            `;
+        }).join('');
     }
 }
+
+let isReopeningRejectedTimesheet = false;
 
 /**
  * Reopen a rejected timesheet for editing
  */
-async function reopenRejectedTimesheet(timesheetId) {
+async function reopenRejectedTimesheet(timesheetId, triggerBtn = null) {
+    if (isReopeningRejectedTimesheet) return;
     const ts = Object.values(window.PortalDB.getTimesheets()).find(t => t.timesheetId === timesheetId);
     if (!ts) return;
 
-    // Navigate to that week
-    currentWeekStart = new Date(ts.weekStart + 'T00:00:00');
-
-    // Update status to Borrador so it can be re-edited
-    window.PortalDB.updateTimesheet(timesheetId, { status: 'Borrador' });
-
-    // Convertir reportes rechazados a borradores en MongoDB Atlas
-    if (ts.generatedReportIds && ts.generatedReportIds.length > 0) {
-        try {
-            if (typeof window.PortalDB.invalidateCache === 'function') window.PortalDB.invalidateCache('reports');
-            const reports = await window.PortalDB.getReports();
-            const rejectedIds = ts.generatedReportIds.filter(rid => reports[rid] && reports[rid].status === 'Rechazado');
-            const hydratedEvMap = (rejectedIds.length > 0 && window.PortalDB?.getReportEvidencesBatch)
-                ? await window.PortalDB.getReportEvidencesBatch(rejectedIds)
-                : {};
-
-            for (const reportId of rejectedIds) {
-                const report = reports[reportId];
-                // Solo convertir a borrador los reportes realmente rechazados (NUNCA tocar días ya aprobados o validados)
-                if (report && report.status === 'Rechazado') {
-                    const dateStr = report.reportDate || report.date;
-                    const aId = report.assignmentId;
-                    const rowId = report.rowId || ts.entries?.find(e => e.assignmentId === aId && (e.ticket || '') === (report.ticket || ''))?.rowId || generateRowId();
-                    const draftReportId = `rep_draft_${currentUser.userId}_${rowId}_${dateStr.split('T')[0].replace(/-/g, '')}`;
-                    const fullEvidence = Array.isArray(hydratedEvMap[reportId]) && hydratedEvMap[reportId].length > 0
-                        ? hydratedEvMap[reportId]
-                        : (Array.isArray(report.evidence) ? report.evidence.filter(ev => ev && ev.url) : []);
-
-                    // Crear el borrador correspondiente en la BD conservando evidencias completas
-                    const createDraftRes = await window.PortalDB.createReport({
-                        reportId: draftReportId,
-                        rowId: rowId,
-                        userId: currentUser.userId,
-                        assignmentId: aId,
-                        assignmentType: report.assignmentType,
-                        companyId: report.companyId,
-                        moduleId: report.moduleId,
-                        title: report.title,
-                        ticket: report.ticket || '',
-                        description: report.description,
-                        evidence: fullEvidence,
-                        hours: report.hours,
-                        date: dateStr,
-                        reportDate: dateStr,
-                        status: 'Borrador',
-                        supportId: report.supportId || undefined,
-                        projectId: report.projectId || undefined
-                    });
-
-                    // Eliminar el reporte rechazado antiguo SOLO si el borrador se guardó correctamente
-                    if (createDraftRes && createDraftRes.success) {
-                        await window.PortalDB.deleteReport(reportId);
-                    } else {
-                        console.warn('No se eliminó reporte rechazado porque falló crear su borrador:', reportId, createDraftRes?.message);
-                    }
-                }
-            }
-        } catch (e) {
-            console.error('Error al convertir reportes rechazados a borradores:', e);
-        }
+    isReopeningRejectedTimesheet = true;
+    const originalBtnHtml = triggerBtn ? triggerBtn.innerHTML : null;
+    if (triggerBtn) {
+        triggerBtn.disabled = true;
+        triggerBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Abriendo semana...';
     }
 
-    currentDraftWeek = null;
-    await renderTimesheetGrid();
+    try {
+        // Navigate to that week
+        currentWeekStart = new Date(ts.weekStart + 'T00:00:00');
 
-    if (window.NotificationUtils) {
-        window.NotificationUtils.info('Timesheet reabierto para corrección. Edita y vuelve a enviar.');
+        // Update status to Borrador so it can be re-edited
+        window.PortalDB.updateTimesheet(timesheetId, { status: 'Borrador' });
+
+        // Convertir reportes rechazados a borradores en MongoDB Atlas
+        if (ts.generatedReportIds && ts.generatedReportIds.length > 0) {
+            try {
+                if (typeof window.PortalDB.invalidateCache === 'function') window.PortalDB.invalidateCache('reports');
+                const reports = await window.PortalDB.getReports();
+                const rejectedIds = ts.generatedReportIds.filter(rid => reports[rid] && reports[rid].status === 'Rechazado');
+                const hydratedEvMap = (rejectedIds.length > 0 && window.PortalDB?.getReportEvidencesBatch)
+                    ? await window.PortalDB.getReportEvidencesBatch(rejectedIds)
+                    : {};
+
+                for (const reportId of rejectedIds) {
+                    const report = reports[reportId];
+                    // Solo convertir a borrador los reportes realmente rechazados (NUNCA tocar días ya aprobados o validados)
+                    if (report && report.status === 'Rechazado') {
+                        const dateStr = report.reportDate || report.date;
+                        const aId = report.assignmentId;
+                        const rowId = report.rowId || ts.entries?.find(e => e.assignmentId === aId && (e.ticket || '') === (report.ticket || ''))?.rowId || generateRowId();
+                        const draftReportId = `rep_draft_${currentUser.userId}_${rowId}_${dateStr.split('T')[0].replace(/-/g, '')}`;
+                        const fullEvidence = Array.isArray(hydratedEvMap[reportId]) && hydratedEvMap[reportId].length > 0
+                            ? hydratedEvMap[reportId]
+                            : (Array.isArray(report.evidence) ? report.evidence.filter(ev => ev && ev.url) : []);
+
+                        const draftPayload = {
+                            reportId: draftReportId,
+                            rowId: rowId,
+                            userId: currentUser.userId,
+                            assignmentId: aId,
+                            assignmentType: report.assignmentType,
+                            companyId: report.companyId,
+                            moduleId: report.moduleId,
+                            title: report.title,
+                            ticket: report.ticket || '',
+                            description: report.description,
+                            evidence: fullEvidence,
+                            hours: report.hours,
+                            date: dateStr,
+                            reportDate: dateStr,
+                            status: 'Borrador',
+                            supportId: report.supportId || undefined,
+                            projectId: report.projectId || undefined
+                        };
+
+                        // Crear (o actualizar si ya existía) el borrador conservando evidencias completas
+                        let createDraftRes = await window.PortalDB.createReport(draftPayload);
+                        if (createDraftRes && !createDraftRes.success && /ya existe/i.test(String(createDraftRes.message || ''))) {
+                            createDraftRes = await window.PortalDB.updateReport(draftReportId, draftPayload);
+                        }
+
+                        // Eliminar el reporte rechazado antiguo SOLO si el borrador se guardó correctamente
+                        if (createDraftRes && createDraftRes.success) {
+                            await window.PortalDB.deleteReport(reportId);
+                        } else {
+                            console.warn('No se eliminó reporte rechazado porque falló crear su borrador:', reportId, createDraftRes?.message);
+                        }
+                    }
+                }
+            } catch (e) {
+                console.error('Error al convertir reportes rechazados a borradores:', e);
+            }
+        }
+
+        currentDraftWeek = null;
+        await renderTimesheetGrid();
+
+        // Desplazar suavemente hacia la cuadrícula semanal recién abierta para editar
+        const gridEl = document.getElementById('timesheetTable') || document.getElementById('timesheetView');
+        if (gridEl && typeof gridEl.scrollIntoView === 'function') {
+            gridEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+
+        if (window.NotificationUtils) {
+            window.NotificationUtils.info('Timesheet reabierto para corrección. Edita y vuelve a enviar.');
+        }
+    } finally {
+        isReopeningRejectedTimesheet = false;
+        if (triggerBtn && document.body.contains(triggerBtn)) {
+            triggerBtn.disabled = false;
+            if (originalBtnHtml !== null) triggerBtn.innerHTML = originalBtnHtml;
+        }
     }
 }
 

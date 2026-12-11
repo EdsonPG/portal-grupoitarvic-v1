@@ -50,6 +50,26 @@ class PortalDatabase {
         };
         this.CACHE_DURATION = 30000; // Cache valid for 30 seconds
         this.evidenceCache = {}; // Caché en memoria por reportId para carga bajo demanda de evidencias
+        this._inFlightRequests = new Map(); // Deduplicación global de peticiones mutantes en vuelo (Capa 2 anti-doble clic)
+    }
+
+    /**
+     * Evita enviar peticiones mutantes duplicadas mientras una idéntica sigue en curso.
+     * Reutiliza la promesa en vuelo y libera la llave al concluir.
+     */
+    _runDedupedRequest(key, executor) {
+        if (!key) return executor();
+        if (this._inFlightRequests.has(key)) {
+            console.warn(`⏳ Petición duplicada en vuelo interceptada y reutilizada: ${key}`);
+            return this._inFlightRequests.get(key);
+        }
+        const promise = Promise.resolve()
+            .then(() => executor())
+            .finally(() => {
+                this._inFlightRequests.delete(key);
+            });
+        this._inFlightRequests.set(key, promise);
+        return promise;
     }
 
     /**
@@ -1701,79 +1721,93 @@ class PortalDatabase {
     }
 
     async createReport(reportData) {
-        try {
-            console.log('📤 Enviando datos de reporte:', reportData);
-            
-            const response = await fetch(`${this.API_URL}/reports`, {
-                method: 'POST',
-                headers: this.getHeaders(),
-                body: JSON.stringify(reportData)
-            });
-            const result = await response.json();
+        const isDraftId = String(reportData?.reportId || '').startsWith('rep_draft_');
+        const dedupKey = isDraftId
+            ? `POST:report:draft:${reportData.reportId}`
+            : `POST:report:${reportData?.userId || ''}:${reportData?.assignmentId || ''}:${reportData?.rowId || ''}:${String(reportData?.date || reportData?.reportDate || '').split('T')[0]}:${reportData?.hours || 0}:${reportData?.status || ''}:${String(reportData?.description || '').slice(0, 60)}`;
 
-            console.log('📥 Respuesta del servidor:', result);
-            
-            if (result.success) {
-                console.log('✅ Reporte creado:', result.data.reportId);
-                if (typeof this.invalidateCache === 'function') this.invalidateCache('reports');
-                return { success: true, report: result.data };
+        return this._runDedupedRequest(dedupKey, async () => {
+            try {
+                console.log('📤 Enviando datos de reporte:', reportData);
+                
+                const response = await fetch(`${this.API_URL}/reports`, {
+                    method: 'POST',
+                    headers: this.getHeaders(),
+                    body: JSON.stringify(reportData)
+                });
+                const result = await response.json();
+
+                console.log('📥 Respuesta del servidor:', result);
+                
+                if (result.success) {
+                    console.log('✅ Reporte creado:', result.data.reportId);
+                    if (typeof this.invalidateCache === 'function') this.invalidateCache('reports');
+                    return { success: true, report: result.data };
+                }
+                
+                return { success: false, message: result.message };
+            } catch (error) {
+                console.error('❌ Error creando reporte:', error);
+                return { success: false, message: 'Error de conexión' };
             }
-            
-            return { success: false, message: result.message };
-        } catch (error) {
-            console.error('❌ Error creando reporte:', error);
-            return { success: false, message: 'Error de conexión' };
-        }
+        });
     }
 
     async updateReport(reportId, updates) {
-        try {
-            console.log('📝 Actualizando reporte:', reportId, updates);
-            
-            const response = await fetch(`${this.API_URL}/reports/${reportId}`, {
-                method: 'PUT',
-                headers: this.getHeaders(),
-                body: JSON.stringify(updates)
-            });
-            const result = await response.json();
+        const dedupKey = `PUT:report:${reportId}:${updates?.status || ''}:${updates?.hours ?? ''}`;
+        return this._runDedupedRequest(dedupKey, async () => {
+            try {
+                console.log('📝 Actualizando reporte:', reportId, updates);
+                
+                const response = await fetch(`${this.API_URL}/reports/${reportId}`, {
+                    method: 'PUT',
+                    headers: this.getHeaders(),
+                    body: JSON.stringify(updates)
+                });
+                const result = await response.json();
 
-            if (result.success) {
-                console.log('✅ Reporte actualizado');
-                if (typeof this.invalidateCache === 'function') this.invalidateCache('reports');
-                return { success: true, report: result.data };
+                if (result.success) {
+                    console.log('✅ Reporte actualizado');
+                    if (typeof this.invalidateCache === 'function') this.invalidateCache('reports');
+                    return { success: true, report: result.data };
+                }
+                
+                return { success: false, message: result.message };
+            } catch (error) {
+                console.error('❌ Error actualizando reporte:', error);
+                return { success: false, message: 'Error de conexión' };
             }
-            
-            return { success: false, message: result.message };
-        } catch (error) {
-            console.error('❌ Error actualizando reporte:', error);
-            return { success: false, message: 'Error de conexión' };
-        }
+        });
     }
 
     async massUpdateReports(reportIds, status, feedback = undefined, timesheetId = undefined, preApprovalNote = undefined) {
-        try {
-            const payload = { reportIds, status };
-            if (feedback !== undefined) payload.feedback = feedback;
-            if (timesheetId) payload.timesheetId = timesheetId;
-            if (preApprovalNote !== undefined) payload.preApprovalNote = preApprovalNote;
+        const sortedIds = Array.isArray(reportIds) ? [...reportIds].sort().join(',') : '';
+        const dedupKey = `PUT:reports:mass:${status || ''}:${sortedIds}`;
+        return this._runDedupedRequest(dedupKey, async () => {
+            try {
+                const payload = { reportIds, status };
+                if (feedback !== undefined) payload.feedback = feedback;
+                if (timesheetId) payload.timesheetId = timesheetId;
+                if (preApprovalNote !== undefined) payload.preApprovalNote = preApprovalNote;
 
-            const response = await fetch(`${this.API_URL}/reports/mass-update`, {
-                method: 'PUT',
-                headers: this.getHeaders(),
-                body: JSON.stringify(payload)
-            });
-            const result = await response.json();
+                const response = await fetch(`${this.API_URL}/reports/mass-update`, {
+                    method: 'PUT',
+                    headers: this.getHeaders(),
+                    body: JSON.stringify(payload)
+                });
+                const result = await response.json();
 
-            if (result.success) {
-                if (typeof this.invalidateCache === 'function') this.invalidateCache('reports');
-                return { success: true, modifiedCount: result.modifiedCount, message: result.message };
+                if (result.success) {
+                    if (typeof this.invalidateCache === 'function') this.invalidateCache('reports');
+                    return { success: true, modifiedCount: result.modifiedCount, message: result.message };
+                }
+
+                return { success: false, message: result.message || 'Error en actualización masiva' };
+            } catch (error) {
+                console.error('❌ Error en massUpdateReports:', error);
+                return { success: false, message: 'Error de conexión' };
             }
-
-            return { success: false, message: result.message || 'Error en actualización masiva' };
-        } catch (error) {
-            console.error('❌ Error en massUpdateReports:', error);
-            return { success: false, message: 'Error de conexión' };
-        }
+        });
     }
 
     // === PERMISOS SEMANALES (FIN DE SEMANA / ENVÍO EXTEMPORÁNEO) Y HORAS EXTRAS ===
@@ -1796,45 +1830,52 @@ class PortalDatabase {
     }
 
     async requestTimesheetPermission(weekStart, requestType, reason = '') {
-        try {
-            const res = await fetch(`${this.API_URL}/timesheet-permissions/request`, {
-                method: 'POST',
-                headers: this.getHeaders(),
-                body: JSON.stringify({ weekStart, requestType, reason })
-            });
-            return await res.json();
-        } catch (error) {
-            console.error('❌ Error solicitando permiso:', error);
-            return { success: false, message: 'Error de conexión' };
-        }
+        return this._runDedupedRequest(`POST:ts-perm-req:${weekStart}:${requestType}`, async () => {
+            try {
+                const res = await fetch(`${this.API_URL}/timesheet-permissions/request`, {
+                    method: 'POST',
+                    headers: this.getHeaders(),
+                    body: JSON.stringify({ weekStart, requestType, reason })
+                });
+                return await res.json();
+            } catch (error) {
+                console.error('❌ Error solicitando permiso:', error);
+                return { success: false, message: 'Error de conexión' };
+            }
+        });
     }
 
     async grantTimesheetPermission(payload) {
-        try {
-            const res = await fetch(`${this.API_URL}/timesheet-permissions/grant`, {
-                method: 'PUT',
-                headers: this.getHeaders(),
-                body: JSON.stringify(payload)
-            });
-            return await res.json();
-        } catch (error) {
-            console.error('❌ Error otorgando permiso:', error);
-            return { success: false, message: 'Error de conexión' };
-        }
+        return this._runDedupedRequest(`PUT:ts-perm-grant:${payload?.userId || ''}:${payload?.weekStart || ''}`, async () => {
+            try {
+                const res = await fetch(`${this.API_URL}/timesheet-permissions/grant`, {
+                    method: 'PUT',
+                    headers: this.getHeaders(),
+                    body: JSON.stringify(payload)
+                });
+                return await res.json();
+            } catch (error) {
+                console.error('❌ Error otorgando permiso:', error);
+                return { success: false, message: 'Error de conexión' };
+            }
+        });
     }
 
     async grantTimesheetPermissionsBulk(payload) {
-        try {
-            const res = await fetch(`${this.API_URL}/timesheet-permissions/grant-bulk`, {
-                method: 'PUT',
-                headers: this.getHeaders(),
-                body: JSON.stringify(payload)
-            });
-            return await res.json();
-        } catch (error) {
-            console.error('❌ Error otorgando permisos en lote:', error);
-            return { success: false, message: 'Error de conexión' };
-        }
+        const uKey = Array.isArray(payload?.userIds) ? [...payload.userIds].sort().join(',') : '';
+        return this._runDedupedRequest(`PUT:ts-perm-bulk:${payload?.weekStart || ''}:${uKey}`, async () => {
+            try {
+                const res = await fetch(`${this.API_URL}/timesheet-permissions/grant-bulk`, {
+                    method: 'PUT',
+                    headers: this.getHeaders(),
+                    body: JSON.stringify(payload)
+                });
+                return await res.json();
+            } catch (error) {
+                console.error('❌ Error otorgando permisos en lote:', error);
+                return { success: false, message: 'Error de conexión' };
+            }
+        });
     }
 
     async getPendingConsultorsForWeek(weekStart = '', companyId = '') {
@@ -1854,45 +1895,51 @@ class PortalDatabase {
     }
 
     async resolveOvertimeDecision(reportIds, decision, note = '', expandMaxHours = false, timesheetId = undefined) {
-        try {
-            const payload = { reportIds, decision, note, expandMaxHours };
-            if (timesheetId) payload.timesheetId = timesheetId;
-            const res = await fetch(`${this.API_URL}/reports/overtime-decision`, {
-                method: 'PUT',
-                headers: this.getHeaders(),
-                body: JSON.stringify(payload)
-            });
-            const result = await res.json();
-            if (result.success && this.cache && this.cache.reports) {
-                reportIds.forEach(id => {
-                    if (this.cache.reports[id]) {
-                        this.cache.reports[id].overtimeStatus = decision;
-                        this.cache.reports[id].overtimeNote = note;
-                        if (decision === 'Rechazada') this.cache.reports[id].status = 'Rechazado';
-                    }
+        const sortedIds = Array.isArray(reportIds) ? [...reportIds].sort().join(',') : '';
+        return this._runDedupedRequest(`PUT:overtime-decision:${decision}:${sortedIds}`, async () => {
+            try {
+                const payload = { reportIds, decision, note, expandMaxHours };
+                if (timesheetId) payload.timesheetId = timesheetId;
+                const res = await fetch(`${this.API_URL}/reports/overtime-decision`, {
+                    method: 'PUT',
+                    headers: this.getHeaders(),
+                    body: JSON.stringify(payload)
                 });
+                const result = await res.json();
+                if (result.success && this.cache && this.cache.reports) {
+                    reportIds.forEach(id => {
+                        if (this.cache.reports[id]) {
+                            this.cache.reports[id].overtimeStatus = decision;
+                            this.cache.reports[id].overtimeNote = note;
+                            if (decision === 'Rechazada') this.cache.reports[id].status = 'Rechazado';
+                        }
+                    });
+                }
+                return result;
+            } catch (error) {
+                console.error('❌ Error resolviendo horas extras:', error);
+                return { success: false, message: 'Error de conexión' };
             }
-            return result;
-        } catch (error) {
-            console.error('❌ Error resolviendo horas extras:', error);
-            return { success: false, message: 'Error de conexión' };
-        }
+        });
     }
 
     async saveOvertimeOperationalNote(reportIds, note = '', timesheetId = undefined) {
-        try {
-            const payload = { reportIds, note };
-            if (timesheetId) payload.timesheetId = timesheetId;
-            const res = await fetch(`${this.API_URL}/reports/overtime-note`, {
-                method: 'PUT',
-                headers: this.getHeaders(),
-                body: JSON.stringify(payload)
-            });
-            return await res.json();
-        } catch (error) {
-            console.error('❌ Error guardando nota operativa de horas extras:', error);
-            return { success: false, message: 'Error de conexión' };
-        }
+        const sortedIds = Array.isArray(reportIds) ? [...reportIds].sort().join(',') : '';
+        return this._runDedupedRequest(`PUT:overtime-note:${sortedIds}`, async () => {
+            try {
+                const payload = { reportIds, note };
+                if (timesheetId) payload.timesheetId = timesheetId;
+                const res = await fetch(`${this.API_URL}/reports/overtime-note`, {
+                    method: 'PUT',
+                    headers: this.getHeaders(),
+                    body: JSON.stringify(payload)
+                });
+                return await res.json();
+            } catch (error) {
+                console.error('❌ Error guardando nota operativa de horas extras:', error);
+                return { success: false, message: 'Error de conexión' };
+            }
+        });
     }
 
     async resubmitReport(reportId, updateData = {}) {
@@ -1912,26 +1959,28 @@ class PortalDatabase {
     }
 
     async deleteReport(reportId) {
-        try {
-            console.log('🗑️ Eliminando reporte:', reportId);
-            
-            const response = await fetch(`${this.API_URL}/reports/${reportId}`, {
-                method: 'DELETE',
-                headers: this.getHeaders()
-            });
-            const result = await response.json();
+        return this._runDedupedRequest(`DELETE:report:${reportId}`, async () => {
+            try {
+                console.log('🗑️ Eliminando reporte:', reportId);
+                
+                const response = await fetch(`${this.API_URL}/reports/${reportId}`, {
+                    method: 'DELETE',
+                    headers: this.getHeaders()
+                });
+                const result = await response.json();
 
-            if (result.success) {
-                console.log('✅ Reporte eliminado');
-                this.invalidateCache('reports');
-                return { success: true };
+                if (result.success) {
+                    console.log('✅ Reporte eliminado');
+                    this.invalidateCache('reports');
+                    return { success: true };
+                }
+                
+                return { success: false, message: result.message };
+            } catch (error) {
+                console.error('❌ Error eliminando reporte:', error);
+                return { success: false, message: 'Error de conexión' };
             }
-            
-            return { success: false, message: result.message };
-        } catch (error) {
-            console.error('❌ Error eliminando reporte:', error);
-            return { success: false, message: 'Error de conexión' };
-        }
+        });
     }
 
     async canUserCreateReport(userId) {
