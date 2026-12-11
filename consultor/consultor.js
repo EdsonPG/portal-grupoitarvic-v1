@@ -2577,18 +2577,9 @@ function getAccumulatedHoursForTicket(ticketCode) {
 }
 
 function updateTicketAccumulatedBadges() {
+    // Oculto intencionalmente para el rol de consultor (no exponer horas acumuladas por ticket)
     document.querySelectorAll('.ts-ticket-accum').forEach(el => {
-        const code = el.dataset.ticketCode || '';
-        if (!code) {
-            el.style.display = 'none';
-            return;
-        }
-        const stats = getAccumulatedHoursForTicket(code);
-        el.style.display = 'inline-flex';
-        el.innerHTML = `<i class="fa-solid fa-layer-group"></i> Acum: ${stats.total.toFixed(1)}h`;
-        el.title = stats.rowsCount > 1
-            ? `Horas acumuladas en el ticket ${code} (${stats.rowsCount} filas en esta semana: ${stats.weekTotal.toFixed(1)}h | Total acumulado: ${stats.total.toFixed(1)}h)`
-            : `Horas acumuladas en el ticket ${code}: ${stats.total.toFixed(1)}h`;
+        el.style.display = 'none';
     });
 }
 
@@ -3333,10 +3324,8 @@ async function renderTimesheetGrid(options = {}) {
             consultorPendingTickets.some(pt => normalizeTicketKey(pt.ticketCode) === normCurrentTicket)
         );
         const isManualMode = manualTicketRowIds.has(rowId) || (Boolean(cleanTicket) && !matchesCatalog);
-        const ticketStats = cleanTicket ? getAccumulatedHoursForTicket(cleanTicket) : { total: 0, weekTotal: 0, rowsCount: 0 };
-        const accumBadgeHtml = cleanTicket
-            ? `<div class="ts-ticket-accum" data-ticket-code="${escapeConsultorAttr(cleanTicket)}" style="margin-top:4px; display:inline-flex; align-items:center; gap:4px; background:#e0f2fe; color:#0369a1; font-size:0.7rem; font-weight:700; padding:2px 6px; border-radius:999px;" title="Horas acumuladas en el ticket ${escapeConsultorAttr(cleanTicket)}"><i class="fa-solid fa-layer-group"></i> Acum: ${ticketStats.total.toFixed(1)}h</div>`
-            : `<div class="ts-ticket-accum" data-ticket-code="" style="display:none;"></div>`;
+        // No mostrar badge de horas acumuladas al consultor debajo del ticket
+        const accumBadgeHtml = '';
 
         if (!isRowLocked) {
             if (isManualMode) {
@@ -3385,8 +3374,7 @@ async function renderTimesheetGrid(options = {}) {
                 const buildTicketOption = (pt) => {
                     const selected = normalizeTicketKey(pt.ticketCode) === normCurrentTicket ? 'selected' : '';
                     const shortTitle = pt.title ? ` — ${pt.title.substring(0, 30)}${pt.title.length > 30 ? '…' : ''}` : '';
-                    const hrsInfo = Number(pt.accumulatedHours || 0) > 0 ? ` [${Number(pt.accumulatedHours).toFixed(1)}h]` : '';
-                    return `<option value="${escapeConsultorAttr(pt.ticketCode)}" ${selected}>${escapeConsultorAttr(pt.ticketCode)}${escapeConsultorAttr(shortTitle)}${hrsInfo}</option>`;
+                    return `<option value="${escapeConsultorAttr(pt.ticketCode)}" ${selected}>${escapeConsultorAttr(pt.ticketCode)}${escapeConsultorAttr(shortTitle)}</option>`;
                 };
 
                 let optionsHtml = `<option value="">-- Seleccionar ticket --</option>`;
@@ -4276,7 +4264,7 @@ async function validateTimesheetForSubmit(isAdditionalMode = false) {
                 return;
             }
 
-            days[dk] = { hours: h, detail: d, evidence: ev };
+            days[dk] = { hours: h, detail: d, evidence: ev, reportId: cell.reportId || null };
             entryTotal += h;
 
             if (h > 0) {
@@ -4721,7 +4709,21 @@ function loadTimesheetDraft(weekStartStr, existingTs) {
                             dbRow.days[dk] = lcCell;
                         } else if (dbCell.hours > 0) {
                             if (!dbCell.detail && lcCell.detail) dbCell.detail = lcCell.detail;
-                            if (dbCell.evidence.length === 0 && lcCell.evidence.length > 0) dbCell.evidence = lcCell.evidence;
+                            if (dbCell.evidence.length === 0 && lcCell.evidence.length > 0) {
+                                dbCell.evidence = lcCell.evidence;
+                            } else if (dbCell.evidence.length > 0 && lcCell.evidence.length > 0) {
+                                // Rescatar URLs Base64 desde localStorage si la BD vino en modo ligero (sin url)
+                                dbCell.evidence = dbCell.evidence.map((dbEv) => {
+                                    if (!dbEv || (dbEv.url && String(dbEv.url).trim() !== '')) return dbEv;
+                                    const matchLocal = lcCell.evidence.find(lEv =>
+                                        lEv && lEv.url && (
+                                            (dbEv._id && lEv._id && String(dbEv._id) === String(lEv._id)) ||
+                                            (dbEv.name && lEv.name === dbEv.name)
+                                        )
+                                    );
+                                    return matchLocal ? { ...dbEv, url: matchLocal.url, mimeType: dbEv.mimeType || matchLocal.mimeType || '' } : dbEv;
+                                });
+                            }
                         }
                     });
                 } else {
@@ -5156,8 +5158,7 @@ async function submitWeeklyTimesheet(entries, totalHours, options = {}) {
     }
 
     try {
-        // 1. Recolectar IDs únicos de borradores y reportes previos para eliminarlos UNA sola vez
-        // En modo adicional: NUNCA borrar los reportes ya enviados/aprobados, solo los borradores de las celdas nuevas
+        // 1. Obtener estado real de reportes en MongoDB (NUNCA borrar borradores antes de confirmar el envío)
         const rawUserReports = await window.PortalDB.getReportsByUser(currentUser.userId);
         const reports = {};
         if (Array.isArray(rawUserReports)) {
@@ -5165,43 +5166,51 @@ async function submitWeeklyTimesheet(entries, totalHours, options = {}) {
         } else if (rawUserReports && typeof rawUserReports === 'object') {
             Object.assign(reports, rawUserReports);
         }
-        const idsToDelete = new Set();
 
+        // 1b. Hidratar en lote cualquier evidencia diferida (sin url Base64) antes de enviar
+        const reportIdsToHydrate = new Set();
         for (const entry of entries) {
             for (let i = 0; i < 7; i++) {
                 const dk = DAY_KEYS[i];
-                if (isAdditionalMode && (!entry.days?.[dk] || entry.days[dk]._skipAlreadySubmitted || Number(entry.days[dk].hours) <= 0)) {
-                    continue;
-                }
+                const dayData = entry.days?.[dk];
+                if (!dayData || dayData._skipAlreadySubmitted || Number(dayData.hours) <= 0) continue;
+
                 const cellDate = new Date(currentWeekStart);
                 cellDate.setDate(cellDate.getDate() + i);
                 const dateStr = toISODate(cellDate);
                 const draftReportId = `rep_draft_${currentUser.userId}_${entry.rowId}_${dateStr.replace(/-/g, '')}`;
-                if (reports[draftReportId]) {
-                    idsToDelete.add(draftReportId);
+
+                const evList = Array.isArray(dayData.evidence) ? dayData.evidence : [];
+                const needsHydration = evList.some(ev => ev && !ev.url);
+                if (needsHydration) {
+                    if (dayData.reportId && reports[dayData.reportId]) {
+                        reportIdsToHydrate.add(dayData.reportId);
+                    }
+                    if (reports[draftReportId]) {
+                        reportIdsToHydrate.add(draftReportId);
+                    }
+                    evList.forEach(ev => {
+                        if (ev && ev._reportId) reportIdsToHydrate.add(ev._reportId);
+                    });
                 }
             }
         }
 
+        const hydratedEvidenceMap = (reportIdsToHydrate.size > 0 && window.PortalDB?.getReportEvidencesBatch)
+            ? await window.PortalDB.getReportEvidencesBatch(Array.from(reportIdsToHydrate))
+            : {};
+
+        // Recolectar reportes rechazados/borradores antiguos para limpiar SOLO DESPUÉS de confirmar éxito total
+        const obsoleteIdsToDeleteAfterSuccess = new Set();
         if (!isAdditionalMode && existing && Array.isArray(existing.generatedReportIds)) {
             for (const reportId of existing.generatedReportIds) {
-                if (reports[reportId] && reports[reportId].status !== 'Aprobado' && reports[reportId].status !== 'Validado') {
-                    idsToDelete.add(reportId);
+                if (reports[reportId] && reports[reportId].status === 'Rechazado') {
+                    obsoleteIdsToDeleteAfterSuccess.add(reportId);
                 }
             }
         }
 
-        if (idsToDelete.size > 0) {
-            await Promise.all(
-                Array.from(idsToDelete).map(id =>
-                    window.PortalDB.deleteReport(id).catch(e => {
-                        console.warn('Advertencia eliminando borrador/reporte previo:', id, e?.message || e);
-                    })
-                )
-            );
-        }
-
-        // 2. Crear los nuevos reportes permanentes en MongoDB
+        // 2. Promover borradores o crear nuevos reportes permanentes en MongoDB (sin borrar borradores antes)
         const generatedReportIds = isAdditionalMode && existing && Array.isArray(existing.generatedReportIds)
             ? [...existing.generatedReportIds]
             : [];
@@ -5214,6 +5223,59 @@ async function submitWeeklyTimesheet(entries, totalHours, options = {}) {
                     const cellDate = new Date(currentWeekStart);
                     cellDate.setDate(cellDate.getDate() + i);
                     const dateStr = toISODate(cellDate);
+                    const draftReportId = `rep_draft_${currentUser.userId}_${entry.rowId}_${dateStr.replace(/-/g, '')}`;
+                    const matchingDraftId = (reports[draftReportId] && reports[draftReportId].status === 'Borrador')
+                        ? draftReportId
+                        : ((dayData.reportId && reports[dayData.reportId] && reports[dayData.reportId].status === 'Borrador') ? dayData.reportId : null);
+
+                    // Fusionar evidencias hidratadas con las que ya tenían URL en memoria
+                    let resolvedEvidence = Array.isArray(dayData.evidence) ? [...dayData.evidence] : [];
+                    if (resolvedEvidence.some(ev => ev && !ev.url)) {
+                        const candidatePool = [];
+                        const sourceIds = new Set();
+                        if (matchingDraftId) sourceIds.add(matchingDraftId);
+                        if (dayData.reportId) sourceIds.add(dayData.reportId);
+                        resolvedEvidence.forEach(ev => { if (ev && ev._reportId) sourceIds.add(ev._reportId); });
+                        sourceIds.forEach(sid => {
+                            if (Array.isArray(hydratedEvidenceMap[sid])) {
+                                hydratedEvidenceMap[sid].forEach(hEv => {
+                                    if (hEv && hEv.url) candidatePool.push(hEv);
+                                });
+                            }
+                        });
+
+                        const usedPoolIdx = new Set();
+                        resolvedEvidence = resolvedEvidence.map(ev => {
+                            if (!ev || (ev.url && String(ev.url).trim() !== '')) return ev;
+                            let idx = -1;
+                            if (ev._id) {
+                                idx = candidatePool.findIndex((c, pIdx) => !usedPoolIdx.has(pIdx) && c._id && String(c._id) === String(ev._id));
+                            }
+                            if (idx === -1 && ev.name) {
+                                idx = candidatePool.findIndex((c, pIdx) => !usedPoolIdx.has(pIdx) && c.name === ev.name && (!ev.size || c.size === ev.size));
+                            }
+                            if (idx === -1 && ev.name) {
+                                idx = candidatePool.findIndex((c, pIdx) => !usedPoolIdx.has(pIdx) && c.name === ev.name);
+                            }
+                            if (idx === -1) {
+                                idx = candidatePool.findIndex((c, pIdx) => !usedPoolIdx.has(pIdx) && c.url);
+                            }
+                            if (idx !== -1) {
+                                usedPoolIdx.add(idx);
+                                const match = candidatePool[idx];
+                                return {
+                                    ...ev,
+                                    _id: match._id || ev._id,
+                                    name: ev.name || match.name,
+                                    url: match.url,
+                                    mimeType: ev.mimeType || match.mimeType || '',
+                                    size: ev.size || match.size || 0,
+                                    uploadedAt: match.uploadedAt || ev.uploadedAt
+                                };
+                            }
+                            return ev;
+                        });
+                    }
 
                     const assignment = userAssignments.find(a =>
                     (a.assignmentId === entry.assignmentId ||
@@ -5227,6 +5289,7 @@ async function submitWeeklyTimesheet(entries, totalHours, options = {}) {
 
                         const reportData = {
                             reportId,
+                            sourceDraftReportId: matchingDraftId || undefined,
                             rowId: entry.rowId || null,
                             userId: currentUser.userId,
                             assignmentId: entry.assignmentId,
@@ -5236,7 +5299,7 @@ async function submitWeeklyTimesheet(entries, totalHours, options = {}) {
                             title: `Timesheet ${DAY_LABELS[i]} ${formatShortDate(cellDate)} — ${entry.assignmentLabel}`,
                             ticket: entry.ticket || '',
                             description: serializedDesc,
-                            evidence: dayData.evidence || [],
+                            evidence: resolvedEvidence,
                             hours: dayData.hours,
                             date: dateStr,
                             reportDate: dateStr,
@@ -5251,7 +5314,10 @@ async function submitWeeklyTimesheet(entries, totalHours, options = {}) {
 
                         const result = await window.PortalDB.createReport(reportData);
                         if (result.success && result.report) {
-                            generatedReportIds.push(result.report.id || result.report.reportId);
+                            const finalId = result.report.id || result.report.reportId;
+                            if (finalId && !generatedReportIds.includes(finalId)) {
+                                generatedReportIds.push(finalId);
+                            }
                         } else {
                             console.error('❌ Error al crear reporte en timesheet:', result);
                             throw new Error(`Error al registrar día ${DAY_LABELS[i]} (${dateStr}): ${result.message || 'Error desconocido'}`);
@@ -5259,6 +5325,18 @@ async function submitWeeklyTimesheet(entries, totalHours, options = {}) {
                     }
                 }
             }
+        }
+
+        // 2b. Limpiar reportes rechazados obsoletos SOLO después de que todos los nuevos reportes se guardaron con éxito
+        const safeObsoleteIds = Array.from(obsoleteIdsToDeleteAfterSuccess).filter(id => !generatedReportIds.includes(id));
+        if (safeObsoleteIds.length > 0) {
+            await Promise.all(
+                safeObsoleteIds.map(id =>
+                    window.PortalDB.deleteReport(id).catch(e => {
+                        console.warn('Advertencia limpiando reporte rechazado previo:', id, e?.message || e);
+                    })
+                )
+            );
         }
 
         // 3. Reconstruir desde MongoDB y limpiar borrador local
@@ -5320,6 +5398,8 @@ async function submitWeeklyTimesheet(entries, totalHours, options = {}) {
         if (window.NotificationUtils) {
             window.NotificationUtils.error('Error al enviar: ' + error.message);
         }
+        // Forzar recarga real desde MongoDB para bloquear cualquier día ya guardado y evitar duplicaciones en reintento
+        currentDraftWeek = null;
         await renderTimesheetGrid();
     } finally {
         isSavingTimesheet = false;
@@ -5379,7 +5459,12 @@ async function reopenRejectedTimesheet(timesheetId) {
         try {
             if (typeof window.PortalDB.invalidateCache === 'function') window.PortalDB.invalidateCache('reports');
             const reports = await window.PortalDB.getReports();
-            for (const reportId of ts.generatedReportIds) {
+            const rejectedIds = ts.generatedReportIds.filter(rid => reports[rid] && reports[rid].status === 'Rechazado');
+            const hydratedEvMap = (rejectedIds.length > 0 && window.PortalDB?.getReportEvidencesBatch)
+                ? await window.PortalDB.getReportEvidencesBatch(rejectedIds)
+                : {};
+
+            for (const reportId of rejectedIds) {
                 const report = reports[reportId];
                 // Solo convertir a borrador los reportes realmente rechazados (NUNCA tocar días ya aprobados o validados)
                 if (report && report.status === 'Rechazado') {
@@ -5387,9 +5472,12 @@ async function reopenRejectedTimesheet(timesheetId) {
                     const aId = report.assignmentId;
                     const rowId = report.rowId || ts.entries?.find(e => e.assignmentId === aId && (e.ticket || '') === (report.ticket || ''))?.rowId || generateRowId();
                     const draftReportId = `rep_draft_${currentUser.userId}_${rowId}_${dateStr.split('T')[0].replace(/-/g, '')}`;
+                    const fullEvidence = Array.isArray(hydratedEvMap[reportId]) && hydratedEvMap[reportId].length > 0
+                        ? hydratedEvMap[reportId]
+                        : (Array.isArray(report.evidence) ? report.evidence.filter(ev => ev && ev.url) : []);
 
-                    // Crear el borrador correspondiente en la BD
-                    await window.PortalDB.createReport({
+                    // Crear el borrador correspondiente en la BD conservando evidencias completas
+                    const createDraftRes = await window.PortalDB.createReport({
                         reportId: draftReportId,
                         rowId: rowId,
                         userId: currentUser.userId,
@@ -5400,7 +5488,7 @@ async function reopenRejectedTimesheet(timesheetId) {
                         title: report.title,
                         ticket: report.ticket || '',
                         description: report.description,
-                        evidence: Array.isArray(report.evidence) ? report.evidence : [],
+                        evidence: fullEvidence,
                         hours: report.hours,
                         date: dateStr,
                         reportDate: dateStr,
@@ -5409,8 +5497,12 @@ async function reopenRejectedTimesheet(timesheetId) {
                         projectId: report.projectId || undefined
                     });
 
-                    // Eliminar el reporte rechazado antiguo
-                    await window.PortalDB.deleteReport(reportId);
+                    // Eliminar el reporte rechazado antiguo SOLO si el borrador se guardó correctamente
+                    if (createDraftRes && createDraftRes.success) {
+                        await window.PortalDB.deleteReport(reportId);
+                    } else {
+                        console.warn('No se eliminó reporte rechazado porque falló crear su borrador:', reportId, createDraftRes?.message);
+                    }
                 }
             }
         } catch (e) {

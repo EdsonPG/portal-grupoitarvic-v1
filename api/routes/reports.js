@@ -225,6 +225,7 @@ function mergeDeferredEvidence(incomingEvidence, existingEvidence = []) {
   if (!Array.isArray(incomingEvidence)) return existingEvidence;
   const existingArr = Array.isArray(existingEvidence) ? existingEvidence : [];
   const merged = [];
+  const usedIndices = new Set();
 
   for (const item of incomingEvidence) {
     if (!item) continue;
@@ -234,13 +235,22 @@ function mergeDeferredEvidence(incomingEvidence, existingEvidence = []) {
     }
     // Evidencia diferida (stub sin url base64): restaurar url original desde MongoDB
     const itemId = item._id ? String(item._id) : null;
-    const match = existingArr.find(ex => {
-      if (!ex || !ex.url) return false;
-      if (itemId && ex._id && String(ex._id) === itemId) return true;
-      if (item.name && ex.name === item.name && (!item.size || ex.size === item.size)) return true;
-      return false;
-    });
-    if (match) {
+    let matchIdx = -1;
+    if (itemId) {
+      matchIdx = existingArr.findIndex((ex, idx) => !usedIndices.has(idx) && ex && ex.url && ex._id && String(ex._id) === itemId);
+    }
+    if (matchIdx === -1 && item.name) {
+      matchIdx = existingArr.findIndex((ex, idx) => !usedIndices.has(idx) && ex && ex.url && ex.name === item.name && (!item.size || ex.size === item.size));
+    }
+    if (matchIdx === -1 && item.name) {
+      matchIdx = existingArr.findIndex((ex, idx) => !usedIndices.has(idx) && ex && ex.url && ex.name === item.name);
+    }
+    if (matchIdx === -1) {
+      matchIdx = existingArr.findIndex((ex, idx) => !usedIndices.has(idx) && ex && ex.url);
+    }
+    if (matchIdx !== -1) {
+      usedIndices.add(matchIdx);
+      const match = existingArr[matchIdx];
       merged.push({
         _id: match._id,
         name: item.name || match.name,
@@ -497,8 +507,10 @@ router.post('/', async (req, res) => {
 
   try {
     const suppressNotification = Boolean(req.body && req.body.suppressNotification);
+    const sourceDraftReportId = req.body && req.body.sourceDraftReportId ? String(req.body.sourceDraftReportId).trim() : null;
     const reportData = { ...req.body };
     delete reportData.suppressNotification;
+    delete reportData.sourceDraftReportId;
 
     if (!isAdmin(req)) {
       if (reportData.userId && reportData.userId !== req.user.userId) {
@@ -561,18 +573,51 @@ router.post('/', async (req, res) => {
         });
       }
 
-      // 2. Detectar borrador preexistente de LA MISMA FILA (rowId) en la misma fecha
-      // Nota: Se permiten múltiples filas/actividades diferentes para la misma asignación el mismo día.
-      let duplicateReport = null;
-      if (reportData.rowId) {
-        duplicateReport = await Report.findOne({
+      // 1b. Idempotencia en reintentos de envío semanal: evitar duplicar un reporte ya enviado de la misma fila/día/horas/descripción
+      if (reportData.status && reportData.status !== 'Borrador' && reportData.rowId) {
+        const existingSubmittedSameRow = await Report.findOne({
           userId: reportData.userId,
           assignmentId: reportData.assignmentId,
           rowId: reportData.rowId,
           date: { $gte: startOfDay, $lte: endOfDay },
+          hours: Number(reportData.hours),
+          description: reportData.description || '',
+          status: { $in: ['Pendiente', 'Resubmitted', 'Validado', 'Aprobado'] }
+        });
+        if (existingSubmittedSameRow) {
+          // Limpiar borrador redundante si existía para la misma fila/día ya enviada
+          if (sourceDraftReportId) {
+            await Report.deleteOne({ reportId: sourceDraftReportId, userId: reportData.userId, status: 'Borrador' }).catch(() => {});
+          }
+          console.log(`🔁 Idempotencia: reporte ya enviado previamente (${existingSubmittedSameRow.reportId}), evitando duplicado.`);
+          return res.status(200).json({
+            success: true,
+            deduplicated: true,
+            message: 'Este reporte ya había sido registrado previamente.',
+            data: sanitizeReportForRole(req, existingSubmittedSameRow)
+          });
+        }
+      }
+
+      // 2. Detectar borrador preexistente de LA MISMA FILA (rowId) o sourceDraftReportId en la misma fecha
+      // Nota: Se permiten múltiples filas/actividades diferentes para la misma asignación el mismo día.
+      let duplicateReport = null;
+      if (sourceDraftReportId) {
+        duplicateReport = await Report.findOne({
+          reportId: sourceDraftReportId,
+          userId: reportData.userId,
           status: 'Borrador'
         });
-      } else if (reportData.status === 'Borrador') {
+      }
+      if (!duplicateReport && reportData.rowId) {
+        duplicateReport = await Report.findOne({
+          userId: reportData.userId,
+          rowId: reportData.rowId,
+          date: { $gte: startOfDay, $lte: endOfDay },
+          status: 'Borrador'
+        });
+      }
+      if (!duplicateReport && reportData.status === 'Borrador') {
         duplicateReport = await Report.findOne({
           userId: reportData.userId,
           assignmentId: reportData.assignmentId,
@@ -659,11 +704,28 @@ router.post('/', async (req, res) => {
           }
 
           console.log(`📝 Actualizando borrador existente de la misma fila: ${duplicateReport.reportId}`);
+          // Si el borrador se está promoviendo a reporte definitivo (Pendiente/etc.), asignar su reportId definitivo de forma atómica
+          if (
+            previousStatus === 'Borrador' &&
+            nextStatus !== 'Borrador' &&
+            String(duplicateReport.reportId || '').startsWith('rep_draft_') &&
+            reportData.reportId &&
+            !String(reportData.reportId).startsWith('rep_draft_')
+          ) {
+            duplicateReport.reportId = reportData.reportId;
+          }
           duplicateReport.hours = nextHours;
+          if (reportData.assignmentId) duplicateReport.assignmentId = reportData.assignmentId;
+          if (reportData.assignmentType) duplicateReport.assignmentType = reportData.assignmentType;
+          if (reportData.companyId) duplicateReport.companyId = reportData.companyId;
+          if (reportData.moduleId) duplicateReport.moduleId = reportData.moduleId;
+          if (reportData.supportId !== undefined) duplicateReport.supportId = reportData.supportId;
+          if (reportData.projectId !== undefined) duplicateReport.projectId = reportData.projectId;
           if (reportData.description !== undefined) duplicateReport.description = reportData.description;
           if (reportData.title !== undefined) duplicateReport.title = reportData.title;
           if (reportData.ticket !== undefined) duplicateReport.ticket = reportData.ticket;
           if (reportData.rowId !== undefined) duplicateReport.rowId = reportData.rowId;
+          if (reportData.isAdditionalSubmission !== undefined) duplicateReport.isAdditionalSubmission = Boolean(reportData.isAdditionalSubmission);
           if (Array.isArray(reportData.evidence)) duplicateReport.evidence = nextEvidence;
           if (reportData.status) duplicateReport.status = reportData.status;
           duplicateReport.updatedAt = new Date();
