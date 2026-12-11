@@ -923,6 +923,12 @@ router.post('/', async (req, res) => {
       }
     }
 
+    // Descartar stubs diferidos huérfanos sin url antes de persistir un reporte nuevo
+    // (los borradores existentes en BD ya resolvieron sus evidencias arriba con mergeDeferredEvidence)
+    if (Array.isArray(reportData.evidence)) {
+      reportData.evidence = reportData.evidence.filter(ev => ev && ev.url && String(ev.url).trim() !== '');
+    }
+
     const report = new Report(reportData);
     await report.save();
 

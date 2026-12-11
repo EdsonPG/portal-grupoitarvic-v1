@@ -2803,7 +2803,7 @@ function renderTimesheetPolicyBanner(weekStartStr, weekStatus, win, hasSubmitted
     }
 
     // 2. Estado de Ventana / Vencimiento / Recordatorio de Viernes
-    if (win.lateActive) {
+    if (win.lateActive && win.isLate) {
         const expStr = perm.lateExpiresAt ? new Date(perm.lateExpiresAt).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
         messages.push(`<span style="color:#1d4ed8; font-weight:600;"><i class="fa-solid fa-clock-rotate-left"></i> Prórroga extemporánea activa${expStr ? ' hasta ' + expStr : ''}</span>`);
     } else if (win.isExpired && weekStatus !== 'Aprobado' && weekStatus !== 'Pendiente' && weekStatus !== 'Rechazado') {
@@ -3483,7 +3483,7 @@ async function renderTimesheetGrid(options = {}) {
             submitBtn.innerHTML = '<i class="fa-solid fa-lock"></i> Plazo Vencido';
         } else {
             submitBtn.disabled = false;
-            submitBtn.innerHTML = win.lateActive
+            submitBtn.innerHTML = (win.lateActive && win.isLate)
                 ? '<i class="fa-solid fa-paper-plane"></i> Enviar Semana (Extemporáneo)'
                 : '<i class="fa-solid fa-paper-plane"></i> Enviar Semana';
         }
